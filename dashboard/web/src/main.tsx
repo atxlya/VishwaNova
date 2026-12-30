@@ -1,5 +1,6 @@
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css'
+import './tokens.css'
 import './styles.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -7,6 +8,7 @@ import { AgentContext, type AgentInfo, type Agents, type ImportResult, useAnswer
 import { EvidenceView } from './evidence'
 import { ControlRoom } from './room'
 import { ImportView, SetupView } from './setup'
+import { ThemeButton } from './theme'
 
 const NEW = ' new'  // not a possible agent id
 
@@ -83,7 +85,7 @@ function App() {
   const bar = (middle: ReactNode, info: AgentInfo | null) => (
     <header className="bar">
       <a className="skip" href="#main">Skip to content</a>
-      <h1 translate="no">ChainSentry</h1>
+      <h1 translate="no"><a href="/">ChainSentry</a></h1>
       <label className="picker"><span>Agent</span>
         <select name="agent" className={agents.data?.variants.some((v) => v.id === agent) ? 'long' : undefined} value={agent ?? ''} onChange={(e) => go(e.target.value || null)}>
           <option value="">{agents.data?.example ?? 'Loading…'}</option>
@@ -107,6 +109,7 @@ function App() {
         {info?.imported && !setup && info.nodes.length > 0 && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
         {agent === NEW ? <button className="quiet" onClick={() => go(null)}>Cancel</button>
           : !setup && !!info?.nodes.length && <button className="quiet" onClick={() => setVisit((v) => v + 1)}>Reset</button>}
+        <ThemeButton />
       </div>
     </header>
   )

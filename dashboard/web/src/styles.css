@@ -1,57 +1,6 @@
-/* Swiss: black, white and greys on a strict scale. No shadow, no gradient, no round corner.
-   Colour only ever means a state: red is an attack, amber an approval, green a safe result. */
-:root {
-  color-scheme: dark;
-  /* Surfaces. The stage is lowest, then the panels, then the cards that lie on them. */
-  --back: #000;
-  --panel: #0a0a0a;
-  --raised: #141414;
-  --hover: #242424;
-  --line: #2e2e2e;
-  --line-strong: #707070;
-  --wire: #606060;
-  --lift: none;
-  --small: 0; --medium: 0; --large: 0;
-  /* Words, and the one accent, which is white. */
-  --text: #ededed;
-  --soft: #adadad;
-  --accent: #fff;
-  --accent-hover: #cfcfcf;
-  --accent-past: #8c8c8c;
-  --on-accent: #000;
-  /* States */
-  --danger: #ff5252;
-  --danger-back: #210a0a;
-  --danger-deep: #7a1212;
-  --ask: #ffb52e;
-  --ask-back: #1f1605;
-  --safe: #4fd17a;
-  --safe-back: #07190e;
-  /* Interaction */
-  --focus: 2px solid var(--accent);
-  --selected: inset 3px 0 var(--accent);
-  --disabled: .5;
-  --control: 2.25rem;
-  --quick: .2s;
-  --settle: .3s;
-  --ease: cubic-bezier(.22, .7, .25, 1);
-  /* Type: five sizes for words, two for figures, three weights. */
-  --sans: 'Archivo Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
-  --type-1: .8125rem; --type-2: 1rem; --type-3: 1.125rem; --type-4: 1.375rem; --type-5: 1.875rem;
-  --type-display: clamp(2.5rem, 1.75rem + 1.2vw, 3.25rem);
-  --type-figure: clamp(4.5rem, 13vh, 9rem);
-  --regular: 400; --medium-weight: 500; --bold: 700;
-  --tight: -.02em;
-  --narrow: 92%;
-  /* Space */
-  --space-0: .125rem; --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem;
-  /* Pictures cannot read a token, so the two that have a colour are tokens themselves: --soft and --on-accent. */
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23adadad' stroke-width='2'/%3E%3C/svg%3E");
-  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E");
-  /* 13px at 1366 wide, 16px at 1920. Everything below is in rem, so it scales as one. */
-  font-size: clamp(13px, 5.55px + .5445vw, 19px);
-}
+/* The control room and the parts that other pages borrow from it: the graph, the evidence and the controls. */
+/* 13px at 1366 wide, 16px at 1920. Everything below is in rem, so it scales as one. */
+:root { font-size: clamp(13px, 5.55px + .5445vw, 19px); }
 * { box-sizing: border-box; margin: 0; }
 html { background: var(--back); overscroll-behavior: none; }
 body { color: var(--text); font: var(--regular) var(--type-2)/1.45 var(--sans); -webkit-tap-highlight-color: transparent; }
@@ -72,10 +21,10 @@ pre, code { font-family: var(--mono); }
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: var(--space-2) var(--space-4); white-space: nowrap;
   background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--medium);
-  font-weight: var(--medium-weight); text-decoration: none; cursor: pointer; transition: background-color var(--quick), border-color var(--quick), color var(--quick);
+  font-weight: var(--medium-weight); text-decoration: none; cursor: pointer; transition: background-color var(--quick), border-color var(--quick), color var(--quick), transform var(--quick) var(--ease);
 }
 button:hover, .button:hover { background: var(--hover); border-color: var(--soft); }
-button:active:not(:disabled), .button:active { background: var(--line); }
+button:active:not(:disabled), .button:active { transform: scale(.97); transition-duration: var(--press); }
 button:disabled { opacity: var(--disabled); cursor: default; }
 button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--bold); }
 button.main:hover, button.main:active:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -83,13 +32,16 @@ button.main[aria-disabled='true'] { background: var(--raised); border-color: var
 .quiet { background: transparent; }
 
 /* The room */
-.room { height: 100dvh; min-height: 34rem; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+.room { height: 100dvh; min-height: 34rem; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden; }
 .deck { display: grid; grid-template-columns: 20.5rem minmax(0, 1fr) 25rem; min-height: 0; }
 .left, .right { background: var(--panel); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .left { border-right: 1px solid var(--line); }
 .right { border-left: 1px solid var(--line); }
 
 .bar { display: flex; align-items: center; gap: var(--space-4); min-height: 3.75rem; padding: var(--space-2) var(--space-4); background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar h1 a { color: inherit; text-decoration: none; }
+.bar h1 a:hover { color: var(--accent); }
+.icon { width: var(--control); padding: 0; flex: none; } .icon svg { width: 1.15rem; height: 1.15rem; }
 .bar h1 { font-size: var(--type-3); font-weight: var(--bold); }
 .bar-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-3); }
 .skip { position: absolute; left: -999rem; }
@@ -147,6 +99,7 @@ option { background: var(--raised); color: var(--text); }
 .paths .note { padding: var(--space-2) var(--space-4); border-top: 1px solid var(--line); }
 .path { position: relative; display: grid; justify-content: stretch; gap: var(--space-0); width: 100%; padding: var(--space-2) var(--space-4); text-align: left; white-space: normal; font-weight: var(--regular); background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; line-height: 1.35; }
 .path:focus-visible { outline-offset: -2px; }
+.path:active:not(:disabled), .row:active:not(:disabled), .tabs button:active { transform: none; background: var(--hover); }
 .path[aria-pressed='true'] { background: var(--hover); box-shadow: var(--selected); }
 .path-top { display: flex; align-items: baseline; gap: var(--space-2); }
 .path-top b { flex: 1; font-weight: var(--medium-weight); }
@@ -221,7 +174,7 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 /* The stage */
 .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .now { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-2) var(--space-5); height: 7.7rem; flex: none; position: relative; isolation: isolate; }
-.now::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--settle); background: var(--wash, transparent); }
+.now::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--settle); background: var(--wash, var(--panel)); }
 .now-danger { --wash: var(--danger-back); } .now-safe { --wash: var(--safe-back); } .now-ask { --wash: var(--ask-back); }
 .now-danger::before, .now-safe::before, .now-ask::before { opacity: 1; }
 .now-words { min-width: 0; }
@@ -258,12 +211,12 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 
 /* The leak. The file is carried out, the edge of the agent tears where it passed, and the outside fills with red. */
 .trail-out { --pace: 520ms; }
-.taken path { fill: var(--danger); stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.taken path { fill: var(--danger); stroke: var(--on-danger); stroke-width: 1.6; stroke-linejoin: round; }
 .taken { animation: carried .75s var(--ease) backwards; }
 .flood { fill: var(--danger-deep); transform-box: fill-box; transform-origin: center; animation: flood .9s .38s var(--ease) backwards; }
 .torn { stroke: var(--danger); stroke-width: 3; fill: none; animation: appear .15s .36s backwards; }
 .breach-ring { fill: none; stroke: var(--danger); stroke-width: 2.5; opacity: 0; animation: ring .9s .36s var(--ease); }
-.zone-breached { color: var(--accent); font-weight: var(--bold); }
+.zone.zone-breached { color: var(--on-danger); font-weight: var(--bold); }
 
 /* The block. The attack runs into the shield, the shield takes it, and only then does the agent's edge close. */
 .trail-ended .trail-line { opacity: .5; animation: run var(--pace) var(--ease) backwards, dim .5s calc(var(--pace) + .15s) backwards; }
@@ -365,7 +318,7 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .side .count { display: flex; align-items: flex-end; gap: var(--space-4); font-size: var(--type-4); font-weight: var(--medium-weight); line-height: 1.2; padding: var(--space-2) 0; }
 .side strong { color: var(--look); font-size: var(--type-figure); font-weight: var(--bold); line-height: .8; letter-spacing: var(--tight); font-variant-numeric: tabular-nums; }
 .side .count span { white-space: nowrap; }
-.marks { display: flex; gap: clamp(2px, .2vw, 4px); } .marks i { flex: 1; min-width: 2px; height: 1.1rem; border: 1px solid var(--look); border-radius: var(--small); } .marks .on { background: var(--look); }
+.marks { display: flex; gap: clamp(2px, .2vw, 4px); } .marks i { flex: 1; min-width: 2px; height: 1.1rem; border: 1px solid var(--look); border-radius: 2px; } .marks .on { background: var(--look); }
 .over table { border-collapse: collapse; font-size: var(--type-3); font-variant-numeric: tabular-nums; }
 .over th { text-align: left; font-weight: var(--medium-weight); } .over thead th { color: var(--soft); }
 .over th, .over td { padding: clamp(.32rem, 1vh, .75rem) 0; border-bottom: 1px solid var(--line); } .over td { font-weight: var(--bold); width: 22%; }
@@ -477,6 +430,8 @@ textarea { font-family: var(--mono); resize: vertical; }
   .tests, .result-body .tests { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); } .tests article + article::before { content: none; }
   .judgement > span { grid-template-columns: minmax(0, 1fr); }
 }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .3s; }
+@view-transition { navigation: auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

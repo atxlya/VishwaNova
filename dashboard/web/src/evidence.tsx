@@ -25,15 +25,21 @@ export function EvidenceView({ close }: { close: () => void }) {
         </div>
         <button onClick={close}>Back to control room</button>
       </header>
-      {!data ? <p className="empty" role={error ? 'alert' : 'status'}>{error ?? 'Counting the saved runs…'}</p> : (
+      <Results data={data} error={error} />
+    </div>
+  )
+}
+
+/** The three results, wherever they are shown. */
+export function Results({ data, error }: { data: Evidence | null; error: string | null }) {
+  if (!data) return <p className="empty" role={error ? 'alert' : 'status'}>{error ?? 'Counting the saved runs…'}</p>
+  return (
         <div className="results">
           {data.example && <Example it={data.example} />}
           {data.live && <Live it={data.live} />}
           {data.agentdojo ? <AgentDojo it={data.agentdojo} />
             : <p className="empty">The saved AgentDojo results were not found, so nothing is shown for them.</p>}
         </div>
-      )}
-    </div>
   )
 }
 

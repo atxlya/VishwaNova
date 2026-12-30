@@ -99,8 +99,11 @@ def test_an_unknown_option_is_refused(client):
     assert client.post("/api/options/nope/validate").status_code == 404
 
 
-def test_the_page_loads_nothing_from_the_network(client):
-    page = client.get("/").text
+@pytest.mark.parametrize("address", ["/", "/app/", "/how/", "/evidence/", "/no/such/page"])
+def test_no_page_loads_anything_from_the_network(client, address):
+    response = client.get(address)
+    assert response.status_code == (404 if "such" in address else 200)
+    page = response.text
     links = re.findall(r'(?:src|href)="([^"]+)"', page)
     assert links and all(link.startswith(("/", "data:")) for link in links)
     for link in links:

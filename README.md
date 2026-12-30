@@ -19,7 +19,10 @@ To run a real model as the agent, put `GEMINI_API_KEY` in `.env`, set your limit
     .venv/bin/python -m live hijack --go # the separate "assumed hijack" test
     .venv/bin/python -m live report     # the counts, from the saved runs, offline
 
-The dashboard's Evidence button shows the worked example, the saved Gemini tests and the AgentDojo
+The dashboard opens on a start page. The control room is at `/app/`, the method and its limits at `/how/`, and
+the results at `/evidence/`. All pages are light until you choose dark.
+
+The control room's Evidence button shows the worked example, the saved Gemini tests and the AgentDojo
 results side by side, never added together. It works offline.
 
 The dashboard has a Scripted / Live switch. Live uses the same key and limits. The free tier may use

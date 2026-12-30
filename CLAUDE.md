@@ -48,7 +48,8 @@ numbers: `docs/worked_example.py`.
   always label it so, and never add its numbers to the real attack's. `live_runs/` holds the raw runs; never edit them by hand.
   Tests use a faked model and must never send a real request.
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
-  `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node
+  `web/src/` is the React source. Pages: `/` (`landing.tsx`), `/app/` (`main.tsx`, the control room), `/how/`,
+  `/evidence/` and the 404 page. Colours and sizes for both themes are in `tokens.css`. `static/` is its build, committed so the demo needs no Node
   or network. Neither may name a tool or a control, or hold a result.
   `evidence.py` counts the Evidence view from `live_runs/` and `bench/agentdojo_slack/results/`. The
   worked example there is computed when asked. The three results are never added together.
