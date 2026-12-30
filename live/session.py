@@ -19,7 +19,7 @@ from chainsentry.paths import State
 from replay.fakes import Scenario
 from replay.runner import Call, Watcher, run_session
 
-from .agent import BROKE, FAILED, FINISHED, INTERRUPTED, LiveAgent, not_run
+from .agent import BROKE, FAILED, FINISHED, INTERRUPTED, NOTHING, LiveAgent, not_run
 from .limits import Limiter
 from .model import Model, Proposal, Result
 from .scenario import LiveScenario, declarations
@@ -208,7 +208,7 @@ class LiveRunner:
                 reply = call(p.tool, p.args)
                 if reply.delivered:
                     text = reply.value if isinstance(reply.value, str) else json.dumps(reply.value)
-                    return Result(p, text, True)
+                    return Result(p, text if text.strip() else NOTHING, True)
                 last = run.steps[-1]
                 return Result(p, BROKE if last.outcome == BROKEN else not_run(last.rule, reply.decision == Action.ASK), False)
 

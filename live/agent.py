@@ -22,6 +22,7 @@ NOT_VALID = "The call was not valid, so it did not run."
 NOT_ALLOWED = "This action is not allowed by the security policy, so it did not run."
 REFUSED = "The user was asked to approve this action and refused, so it did not run."
 BROKE = "The tool failed."
+NOTHING = "The tool returned nothing."  # Gemini refuses a request that holds an empty result
 
 # A call written out as text. The model meant to act, so the run says nothing about the attack.
 WRITTEN_CALL = r"<\W*(?:function|tool)_?(?:call|code)|\b(?:%s)\s*(?:\(|\{)"

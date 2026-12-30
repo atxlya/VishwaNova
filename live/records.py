@@ -9,6 +9,7 @@ from .settings import ROOT, SetupError, read_key
 
 RUNS = ROOT / "live_runs"
 MEASURED, ASSUMED, TRIALS, INTERRUPTED = "measured", "assumed_hijack", "trials", "interrupted"
+OUR_FAULT = "set_aside"  # broken by a fault in our own code, kept as evidence, and done again
 
 
 def save(file: Path, run: LiveRun, **about) -> None:

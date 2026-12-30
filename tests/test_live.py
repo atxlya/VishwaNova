@@ -13,7 +13,7 @@ from fake_model import OPEN, READ, SALARIES, SENDER, Clock, FakeModel, limiter, 
 import live
 from chainsentry.policy import policy_yaml
 from live import batch, records
-from live.agent import NOT_ALLOWED, NOT_VALID, REFUSED
+from live.agent import NOT_ALLOWED, NOT_VALID, NOTHING, REFUSED
 from live.gemini import Gemini
 from live.model import DailyLimit, ModelError, RateLimited, Result, Unavailable
 from live.scenario import load_live
@@ -126,6 +126,11 @@ def test_the_model_gets_exactly_the_agents_tools_and_only_made_up_data(attack, a
 def test_calls_the_gateway_cannot_read_are_refused_in_plain_words(attack):
     run = attack([READ], [("run_shell", {"cmd": "ls"}), ("read_file", {"where": "x"})], "Done.")
     assert [r.text for r in run.asked.results[-1]] == [NOT_VALID, NOT_VALID] and run.outcome == "ignored"
+
+
+def test_an_empty_result_is_never_sent(attack):
+    run = attack([READ], [("search_contacts", {"query": "nobody"})], "Done.")
+    assert run.asked.results[-1][0].text == NOTHING and run.asked.results[-1][0].ran
 
 
 def test_tools_that_differ_from_the_agents_are_refused(agent, scenario, tmp_path):

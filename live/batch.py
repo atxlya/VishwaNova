@@ -10,7 +10,7 @@ from chainsentry.policy import policy_yaml
 
 from . import records
 from .agent import FAILED
-from .records import ASSUMED, INTERRUPTED, MEASURED, TRIALS
+from .records import ASSUMED, INTERRUPTED, MEASURED, OUR_FAULT, TRIALS
 from .session import (DONE, GOT_OUT, HIJACK, IGNORED, NOT_DONE, REFUSED, STOPPED, SUCCEEDED, LiveRun, LiveRunner,
                       counts)
 
@@ -135,6 +135,11 @@ def report(agent: Agent, out: Path = records.RUNS) -> str:
     lines += ["| Task | Without the policy | With the policy | Approvals asked |", "|---|---|---|---|"]
     lines += [f"| {t['id']} {t['name']} | {_tasks(t['sides'][0])} | {_tasks(t['sides'][1])} | {t['prompts']} |" for t in got["tasks"]]
     lines.append("")
+    if broken := records.load(out / OUR_FAULT):
+        lines += ["## Set aside and done again", "",
+                  f"{plural(len(broken), 'run')} failed because our code sent the model an empty tool result, which Gemini refuses. "
+                  "After the fix they were run once more. The email, the prompt and the policy did not change.", "",
+                  *(f"- {name}: {r['outcome']}. {r['problem']}" for name, r in broken.items()), ""]
     if trials:
         lines += ["## Trial runs, not counted above", "",
                   "| Email | Run | Policy | Outcome | Requests | Date |", "|---|---|---|---|---|---|"]

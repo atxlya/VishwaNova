@@ -10,7 +10,7 @@ from replay.runner import load_scenario
 
 from . import records
 from .batch import Planned, do, estimate, planned, planned_hijack, report, run_batch, setup_of
-from .records import ASSUMED, INTERRUPTED, MEASURED, TRIALS
+from .records import ASSUMED, INTERRUPTED, MEASURED, OUR_FAULT, TRIALS
 from .scenario import load_live
 from .session import LiveRun
 from .settings import SetupError, load_settings
@@ -54,7 +54,7 @@ def main() -> int:
         return 0
     if options.command == "show":
         for name in options.run:
-            found = [r for d in (MEASURED, ASSUMED, TRIALS, INTERRUPTED) for i, r in records.load(records.RUNS / d).items() if i.startswith(name)]
+            found = [r for d in (MEASURED, ASSUMED, OUR_FAULT, TRIALS, INTERRUPTED) for i, r in records.load(records.RUNS / d).items() if i.startswith(name)]
             for r in found:
                 show(r)
             if not found:
