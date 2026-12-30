@@ -32,7 +32,8 @@ the real gateway code. We do not claim that the agent is secure.
 **The result depends on the labels.**
 - The example labels the inbox as outside content, and not as private data. If its messages are
   private too, a hijacked agent can put them in a web address without opening any file. With that
-  label added, the engine finds no fix that keeps all the example's tasks.
+  label added, the engine finds no fix that keeps all the example's tasks. To see it, choose
+  "Office assistant, private inbox" on the dashboard.
 - An imported agent is replayed with tools built from its labels, so that tests the policy and not
   the labels. A wrong label gives a wrong result.
 - An argument that looks like a destination cannot be left unchecked by mistake, but it is recognised

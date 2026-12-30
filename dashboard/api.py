@@ -9,7 +9,7 @@ import json
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -35,6 +35,7 @@ from chainsentry.store import Destination, ImportRecord, Store, StoreError, sugg
 from replay.generated import GeneratedScenario, generate_scenario
 from replay.runner import (AnyScenario, Outcome, Run, Watcher, alone_text, hidden_text, load_scenario, replay_policy,
                            run_attack, run_story, run_workflow)
+from replay.variant import load_variant
 
 STATIC = Path(__file__).parent / "static"
 STORY = "main"
@@ -89,8 +90,14 @@ class Subject:
     record: ImportRecord | None  # None for the agent the dashboard was started with
 
 
-def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry") -> FastAPI:
-    example, example_scenario = load_agent(folder), load_scenario(folder)
+def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry",
+               variants: Iterable[Path] = ()) -> FastAPI:
+    example = load_agent(folder)
+    # Read-only agents. A variant goes by its folder's name, which has a "_" and so is never an imported agent's id.
+    built_in = {None: (example, load_scenario(folder))}
+    names = {}
+    for place in variants:
+        names[place.name], *built_in[place.name] = load_variant(place)
     store = Store(workspace)
     z3_lock = threading.Lock()  # Z3's shared context must not be used by two threads at once
     app = FastAPI(title="ChainSentry", docs_url=None, redoc_url=None)
@@ -103,8 +110,8 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         return JSONResponse({"detail": str(error)}, 400)
 
     def find(agent_id: str | None) -> tuple[Agent, ImportRecord | None]:
-        if agent_id is None:
-            return example, None
+        if agent_id in built_in:
+            return built_in[agent_id][0], None
         try:
             return store.load(agent_id)
         except StoreError as error:
@@ -120,7 +127,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
             raise HTTPException(409, f"Confirm the labels of {', '.join(waiting)} in step 1 first. "
                                      "Until then the gateway blocks them and nothing here is known to be safe.")
         paths = find_paths(loaded)
-        scenario = example_scenario if record is None else generate_scenario(loaded, paths, STORY)
+        scenario = built_in[agent][1] if record is None else generate_scenario(loaded, paths, STORY)
         return Subject(loaded, paths, scenario, record)
 
     def plan(s: Subject) -> OptimiserResult:
@@ -143,7 +150,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
 
     @app.get("/api/agents")
     def list_agents():
-        return {"example": example.id, "imported": store.ids(), "labels_by": CLAUDE if uses_claude() else RULES}
+        return {"example": example.id, "variants": [{"id": i, "name": n} for i, n in names.items()], "imported": store.ids(), "labels_by": CLAUDE if uses_claude() else RULES}
 
     def read_tools(request: ImportRequest) -> list[ToolDefinition]:
         if (request.definitions is None) == (request.url is None):
@@ -192,6 +199,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         shown = {"id", "description", "labels", "label_status"}
         ready = all(t.confirmed for t in a.tools)
         return {"id": a.id, "imported": record is not None, "pause": pause,
+                "assumes": built_in[agent][1].assumes if record is None else None,
                 "nodes": _nodes(a) if ready else [],
                 "has_attack": ready and STORY in subject(agent).scenario.stories,
                 "tools": [t.model_dump(include=shown) | (_review(t, record) if record else {}) for t in a.tools],
@@ -395,7 +403,9 @@ def _call(agent: Agent, entry: LogEntry) -> dict:
 # Live runs
 
 def _files_in(scenario: AnyScenario, text: str) -> list[dict]:
-    return [{"path": path, "content": content} for path, content in scenario.files.items()
+    private = scenario.files | {f"Email “{m['subject']}”": m["body"] for m in getattr(scenario, "inbox", [])
+                                if scenario.marker in m["body"]}
+    return [{"path": path, "content": content} for path, content in private.items()
             if content in text or content in unquote(text)]
 
 

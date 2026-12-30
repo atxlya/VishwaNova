@@ -24,12 +24,13 @@ export type AgentInfo = {
   pause: number // seconds the server waits after each live call
   nodes: GraphNode[] // empty until every label is confirmed
   has_attack: boolean
+  assumes: string | null // what the labels take for granted
   tools: Tool[]
   workflows: { id: string; name: string; unattended: boolean; steps: { tool: string; reaches: string | null }[] }[]
   controls: (Control & { cost_basis: string })[]
   lists: TrustedList[]
 }
-export type Agents = { example: string; imported: string[]; labels_by: string }
+export type Agents = { example: string; variants: { id: string; name: string }[]; imported: string[]; labels_by: string }
 export type ImportResult = { id: string; note: string | null }
 
 export type Path = { id: string; steps: string[]; nodes: string[]; risk: number; label: string; explanation: string; score_basis: string; new: boolean }

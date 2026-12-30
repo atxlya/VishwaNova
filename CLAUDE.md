@@ -44,5 +44,8 @@ numbers: `docs/worked_example.py`.
 - `examples/office_assistant/`: the agent as data. Risk scores and costs there are hand-set.
   `trusted_lists.yaml` is set by a person and never filled from tool results.
   `replay.yaml` is the made-up world and the attacker's calls.
+- `examples/office_assistant_private_inbox/`: the same agent, with the inbox also labelled private.
+  `variant.yaml` holds only the differences and `replay/variant.py` applies them. No fix keeps
+  every workflow there, and the page must say so.
 - `examples/customer_support/`: `mcp_tools.json` to import on the dashboard, and
   `new_risky_tool.json` to add afterwards.

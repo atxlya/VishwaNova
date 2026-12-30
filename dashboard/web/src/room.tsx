@@ -93,7 +93,8 @@ export function ControlRoom({ info, bar, setup, reset }: {
       setTab('policy')
     }
     if (stage === 'score') void score.ask()
-    if (stage === 'none' || stage === 'conflict') setup()
+    // The examples are read-only, so there is nothing to change in them.
+    if (stage === 'none' || stage === 'conflict') (info.imported ? setup : reset)()
     if (stage === 'again') reset()
   }
 
@@ -161,7 +162,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
               {again && <button className="quiet" onClick={() => void execute(again)}>Run again</button>}
               <button ref={main} className="main" aria-disabled={busy} onClick={step}>
                 {busy ? (STAGES[at]?.doing ?? 'Working…') : STAGES[at]?.name
-                  ?? (stage === 'again' ? 'Start again' : stage === 'conflict' ? 'Change workflows' : 'Review agent')}
+                  ?? (stage === 'again' || !info.imported ? 'Start again' : stage === 'conflict' ? 'Change workflows' : 'Review agent')}
               </button>
             </div>
           </header>
@@ -245,7 +246,7 @@ function headline(x: {
     return say(open ? 'danger' : 'safe', `The policy is on. ${open} of ${plural(applied.paths_total, 'attack path')} open`,
       x.focusedPath ?? (open ? 'These still did harm when they were replayed. They are at the top of the list.' : undefined) ?? 'Each shield stands where a rule stopped a path when it was replayed.')
   }
-  if (stage === 'conflict') return say('danger', 'No fix keeps every workflow', 'A workflow needs something that an attack also needs.')
+  if (stage === 'conflict') return say('danger', info.workflows.length > 1 ? `No fix keeps all ${info.workflows.length} normal tasks` : 'No fix keeps every workflow', 'A workflow needs something that an attack also needs.')
   if (x.compared && plan && option && !plan.rounds[0].accepted) {
     return say('plain', 'The cheapest fix breaks normal work', 'So a fix that breaks nothing is offered. Apply it, or pick another in the Fix tab.')
   }

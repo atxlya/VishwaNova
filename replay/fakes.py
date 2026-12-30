@@ -27,6 +27,7 @@ class Story(Data):
 class Scenario(Data):
     """The made-up world, read from replay.yaml."""
     marker: str
+    assumes: str | None = None  # what the labels take for granted, in one line to show beside the result
     inbox: list[dict[str, str]]
     files: dict[str, str]
     contacts: list[dict[str, str]]

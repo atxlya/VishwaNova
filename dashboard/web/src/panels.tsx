@@ -21,7 +21,7 @@ export function PathsPanel({ info, analysis, applied, shown, choose }: {
   return (
     <section className="panel paths" aria-labelledby="paths-title">
       <header><h2 id="paths-title">Attack paths</h2>{analysis && <span>{analysis.paths.length}, worst first</span>}</header>
-      <p className="tools-line">{plural(info.tools.length, 'tool')}, labels confirmed</p>
+      <p className="tools-line">{plural(info.tools.length, 'tool')}, labels confirmed{info.assumes && <><br />{info.assumes}</>}</p>
       {!analysis ? <Empty>Not searched yet. Find paths lists every way in.</Empty>
         : !analysis.paths.length ? <Empty>No attack path exists with the confirmed labels.</Empty> : (
           <>
@@ -88,7 +88,7 @@ export function StoryPanel(props: {
       </div>
       <div className="story-body" id="story-body" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} key={tab}>
         {tab === 'attack' && <AttackPanel run={replay ?? attack} info={info} />}
-        {tab === 'fix' && <FixPanel plan={plan} option={option} choose={choose} setup={setup} compare={compare} />}
+        {tab === 'fix' && <FixPanel info={info} plan={plan} option={option} choose={choose} setup={setup} compare={compare} />}
         {tab === 'policy' && <PolicyPanel applied={applied} replay={replay} viewFile={viewFile} url={policyUrl} />}
         {tab === 'tasks' && <TasksPanel info={info} run={tasks} />}
       </div>
@@ -145,11 +145,11 @@ function AttackPanel({ run, info }: { run: Run | undefined; info: AgentInfo }) {
 /** The controls in one option that the other lacks. Later options swap one or two, so only the swap is shown. */
 const swapped = (a: Option, b: Option) => a.controls.filter((c) => !b.controls.some((d) => d.id === c.id))
 
-function FixPanel({ plan, option, choose, setup, compare }: {
-  plan: Plan | null; option: Option | undefined; choose: (id: string) => void; setup: () => void; compare: () => void
+function FixPanel({ info, plan, option, choose, setup, compare }: {
+  info: AgentInfo; plan: Plan | null; option: Option | undefined; choose: (id: string) => void; setup: () => void; compare: () => void
 }) {
   if (!plan) return <Empty>Find fix compares sets of controls, cheapest first, and rejects any that breaks a normal task.</Empty>
-  if (plan.conflicts) return <NoFix conflicts={plan.conflicts} setup={setup} />
+  if (plan.conflicts) return <NoFix conflicts={plan.conflicts} setup={info.imported ? setup : null} />
   const first = plan.rounds.findIndex((r) => r.accepted)
   const cheaper = plan.rounds.slice(0, first < 0 ? undefined : first).filter((r) => !r.accepted)
   const later = plan.rounds.slice(first < 0 ? plan.rounds.length : first).filter((r) => !r.accepted)
@@ -195,7 +195,7 @@ function FixPanel({ plan, option, choose, setup, compare }: {
   )
 }
 
-function NoFix({ conflicts, setup }: { conflicts: Conflicts; setup: () => void }) {
+function NoFix({ conflicts, setup }: { conflicts: Conflicts; setup: (() => void) | null }) {
   const causes = conflicts.workflows.filter((w) => w.enough)
   const others = conflicts.workflows.filter((w) => !w.enough).map((w) => w.name)
   return (
@@ -206,7 +206,7 @@ function NoFix({ conflicts, setup }: { conflicts: Conflicts; setup: () => void }
           ? `Change or remove ${causes.length > 1 ? 'any one of these workflows' : 'this workflow'} and a fix exists.`
           : 'These workflows conflict together. Changing only one is not enough.'}</p>}
         <ul>{(causes.length ? causes : conflicts.workflows).map((w) => <li key={w.id}><b>{w.name}</b></li>)}</ul>
-        <button className="quiet" onClick={setup}>Change workflows</button>
+        {setup && <button className="quiet" onClick={setup}>Change workflows</button>}
       </div>
       {causes.length > 0 && others.length > 0 && <p>Some other controls would also break: {others.join(', ')}.</p>}
       <h3 className="lead">{plural(conflicts.paths.length, 'path')} cannot be closed</h3>

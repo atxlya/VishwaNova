@@ -13,6 +13,7 @@ from replay.runner import ReplayError
 from .api import create_app
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "office_assistant"
+VARIANTS = sorted(f.parent for f in EXAMPLE.parent.glob("*/variant.yaml"))
 
 
 def main() -> int:
@@ -24,7 +25,8 @@ def main() -> int:
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     options = parser.parse_args()
     try:
-        app = create_app(options.agent, options.pause, options.workspace)
+        app = create_app(options.agent, options.pause, options.workspace,
+                         VARIANTS if options.agent == EXAMPLE else [])
     except (AgentError, ReplayError) as error:
         print(error, file=sys.stderr)
         return 2

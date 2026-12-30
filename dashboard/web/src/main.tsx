@@ -57,8 +57,9 @@ function App() {
       <a className="skip" href="#main">Skip to content</a>
       <h1 translate="no">ChainSentry</h1>
       <label className="picker"><span>Agent</span>
-        <select name="agent" value={agent ?? ''} onChange={(e) => go(e.target.value || null)}>
+        <select name="agent" className={agents.data?.variants.some((v) => v.id === agent) ? 'long' : undefined} value={agent ?? ''} onChange={(e) => go(e.target.value || null)}>
           <option value="">{agents.data?.example ?? 'Loading…'}</option>
+          {agents.data?.variants.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           {agents.data?.imported.map((id) => <option key={id} value={id}>{id} (imported)</option>)}
           <option value={NEW}>Import an agent…</option>
         </select>
