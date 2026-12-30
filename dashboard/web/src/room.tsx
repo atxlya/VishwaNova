@@ -134,9 +134,9 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
-  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
+  const words = over === 'saved' ? { look: 'plain' as const, title: 'Saved runs of a real model', detail: 'Recorded earlier, and counted again just now.' } : headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
   // The step whose result is on the screen now. The button already names the next one.
-  const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
+  const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply' : over === 'saved' ? null
     : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
   const error = live.error ?? analysis.error ?? fix.error ?? score.error ?? saved.error
   const again = !busy && !over && (focusedRun?.done && (focusedRun.kind === 'attack' ? !applied : focusedRun.option === applied?.id)) ? focusedRun.kind : null
