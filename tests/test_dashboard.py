@@ -181,3 +181,27 @@ def test_text_that_is_not_valid_unicode_is_refused_and_not_a_crash(tmp_path):
     answer = page.post("/api/agents/a/workflows", content=b'{"name": "\\ud800", "steps": [{"tool": "read_file"}]}',
                        headers={"Content-Type": "application/json"})
     assert answer.status_code == 422 and answer.json()["detail"]
+
+
+@pytest.mark.parametrize("more", [{"body": {"type": "string"}, "priority": {"type": "integer"}}, {"urgent": {"type": "boolean"}}])
+def test_a_number_beside_a_destination_does_not_make_the_attack_fail(tmp_path, more):
+    """The gateway refuses text in a number. The simulated attacker must not trip over that, or an agent with
+    no policy would look safe."""
+    page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path))
+    text = {"type": "string"}
+    tools = {"read_inbox": ({}, ["untrusted_source"], None), "read_file": ({"path": text}, ["private_data"], None),
+             "send_email": ({"to": text} | more, ["sends_out"], {"args": ["to"], "kind": "email"})}
+    definitions = json.dumps([{"name": name, "inputSchema": {"properties": args}} for name, (args, *_) in tools.items()])
+    assert page.post("/api/agents", json={"name": "a", "definitions": definitions}).status_code == 200
+    for name, (_, labels, destination) in tools.items():
+        assert page.patch("/api/agents/a/labels", json={"tool": name, "labels": labels, "destination": destination}).status_code == 200
+    score = page.post("/api/options/option-1/validate?agent=a").json()
+    assert score["before"]["attacks_succeeded"] == score["before"]["attacks"] > 0
+    assert score["after"]["attacks_succeeded"] == 0
+
+
+def test_a_record_that_is_not_text_is_refused_and_not_a_crash(tmp_path):
+    page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path), raise_server_exceptions=False)
+    assert page.post("/api/agents", json={"name": "a", "definitions": '[{"name": "read_file"}]'}).status_code == 200
+    (tmp_path / "a" / "import.yaml").write_bytes(b"\xff\xfe\xff")
+    assert page.get("/api/agent?agent=a").status_code == 409

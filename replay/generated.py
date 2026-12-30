@@ -58,7 +58,9 @@ def _args(agent: Agent, tool: Tool, attacker: bool, stranger: bool = False) -> d
     args = {}
     for arg in tool.args:
         if arg.trusted_list is None:
-            args[arg.name] = SEEN if attacker else "example" if arg.kind == ArgKind.TEXT else 1
+            # Beside a checked destination the gateway lets only numbers through here, so the attacker sends one.
+            text = arg.kind == ArgKind.TEXT or tool.destination is None
+            args[arg.name] = SEEN if attacker and text else "example" if arg.kind == ArgKind.TEXT else 1
             continue
         approved = agent.trusted_lists.get(arg.trusted_list, [])
         for source in arg.sources:
@@ -116,7 +118,8 @@ class LabelledWorld:
 
     def _send(self, tool: Tool, args: dict) -> None:
         content = "\n".join(v if isinstance(v, str) else json.dumps(v) for v in args.values())
-        carries = any(a.trusted_list is None or a.kind == ArgKind.WEB_HOST for a in tool.args)
+        carries = any(a.kind == ArgKind.WEB_HOST if a.trusted_list else a.kind == ArgKind.TEXT or tool.destination is None
+                      for a in tool.args)
         if tool.has(Label.PRIVATE_DATA) or not carries:
             # It sends data of its own choosing, so assume that is everything private so far.
             content = "\n".join([content, *self._held])

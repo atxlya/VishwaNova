@@ -1,8 +1,11 @@
 import pytest
 import yaml
+from conftest import ROOT
 from pydantic import ValidationError
 
 from chainsentry.conditions import ConditionError
+from chainsentry.gateway import Gateway
+from chainsentry.loader import load_agent
 from chainsentry.models import Action
 from chainsentry.paths import open_paths, reachable_harms
 from chainsentry.policy import PolicyError, decide, load_policy, policy_yaml, read_policy, rules_for
@@ -115,3 +118,36 @@ def test_a_list_nobody_filled_in_trusts_nobody(edited):
 
     text = policy_yaml(edited(trusted_lists=rename, workflows=reach_anyone), ["C2"])
     assert yaml.safe_load(text)["trusted_lists"]["known_contacts"] == []
+
+
+@pytest.mark.parametrize("old, new, key", [
+    ("rules:", "rules: []\nrules:", "rules"),
+    ("version: 1", "version: 1\nversion: 1", "version"),
+    ("  known_contacts:", "  known_contacts: []\n  known_contacts:", "known_contacts"),
+    ("    action: block", "    action: block\n    action: allow", "action"),
+    ("version: 1", 'version: 1\n"version": 1', "version"),
+])
+def test_a_repeated_key_is_refused_with_a_clear_reason(agent, old, new, key):
+    """YAML would keep the last one, so a second "rules: []" would turn every rule off without a word."""
+    text = policy_yaml(agent, ["C2", "C5", "C7"])
+    assert old in text
+    text = text.replace(old, new, 1)
+    with pytest.raises(PolicyError, match=f"'{key}' is set twice.*line"):
+        read_policy(text, agent)
+    gateway = Gateway(agent, text, {"send_email": lambda **_: "Sent."}, lambda *_: True)
+    assert gateway.call(gateway.open_session(), "send_email", {"to": ["x@evil.example"], "body": "b"}).decision == "block"
+    assert "set twice" in gateway.policy_error
+
+
+def test_a_yaml_merge_is_refused_because_it_could_hide_a_repeated_key(agent):
+    text = policy_yaml(agent, ["C2"]) + "<<: {rules: []}\n"
+    with pytest.raises(PolicyError, match="merge"):
+        read_policy(text, agent)
+
+
+def test_every_policy_file_we_keep_still_loads():
+    bench = ROOT / "bench" / "agentdojo_slack"
+    files = sorted(bench.glob("policy*.yaml"))
+    assert len(files) == 2
+    for file in files:
+        assert read_policy(file.read_text(), load_agent(bench / "agent")).rules

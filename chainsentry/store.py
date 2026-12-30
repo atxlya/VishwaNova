@@ -12,7 +12,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import yaml
-from pydantic import ValidationError
 
 from .catalogue import suggest_controls
 from .collector import DefinitionError, Holds, ToolDefinition, words
@@ -126,7 +125,7 @@ class Store:
             agent = load_agent(folder)
             try:
                 record = ImportRecord.model_validate(yaml.safe_load((folder / RECORD).read_text()))
-            except (OSError, yaml.YAMLError, ValidationError) as error:
+            except (OSError, yaml.YAMLError, ValueError) as error:
                 raise AgentError(f"cannot load {folder / RECORD}: {type(error).__name__}") from error
         if set(record.tools) != {t.id for t in agent.tools}:
             raise AgentError(f"{folder}: import.yaml and tools.yaml list different tools")

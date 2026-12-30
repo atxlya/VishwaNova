@@ -104,9 +104,25 @@ def policy_yaml(agent: Agent, control_ids: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+class _OneOfEach(yaml.SafeLoader):
+    """YAML keeps the last of two equal keys, so a second `rules: []` would turn every rule off unnoticed."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for name, _ in node.value:
+            line = name.start_mark.line + 1
+            if name.tag == "tag:yaml.org,2002:merge":
+                raise PolicyError(f"line {line} uses a YAML merge (<<), which could hide a repeated key")
+            key = self.construct_object(name, deep=True)
+            if key in seen:
+                raise PolicyError(f"{key!r} is set twice, the second time on line {line}")
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
 def read_policy(text: str, agent: Agent) -> Policy:
     """Read a policy file, refusing anything unknown."""
-    policy = Policy.model_validate(yaml.safe_load(text))
+    policy = Policy.model_validate(yaml.load(text, _OneOfEach))
     if policy.agent != agent.id:
         raise PolicyError(f"this policy is for {policy.agent}, not {agent.id}")
     for rule in policy.rules:
