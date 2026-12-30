@@ -19,6 +19,9 @@ To run a real model as the agent, put `GEMINI_API_KEY` in `.env`, set your limit
     .venv/bin/python -m live hijack --go # the separate "assumed hijack" test
     .venv/bin/python -m live report     # the counts, from the saved runs, offline
 
+The dashboard's Evidence button shows the worked example, the saved Gemini tests and the AgentDojo
+results side by side, never added together. It works offline.
+
 The dashboard has a Scripted / Live switch. Live uses the same key and limits. The free tier may use
 what is sent to improve Google's products, so only the made-up example can be run live.
 
@@ -31,13 +34,18 @@ the real gateway code. We do not claim that the agent is secure.
 ## What was not tested
 
 - **A real model being fooled.** The scripted attacker obeys any text it reads. We also ran one real
-  model, against one email. It never tried to leak the file, so that test did not exercise the gateway.
+  model, against one email. It never tried to leak the file in 20 runs, so that test did not exercise the gateway.
   In a separate "assumed hijack" test, where the user message itself asks for the leak, the gateway was
   exercised. Counts, model and date are in [docs/live_results.md](docs/live_results.md). A few runs of one
   model and one wording do not show what another model or email would do.
-- **No AgentDojo or other benchmark.** The PDF plans this; it has not been run.
-- **No MCP proxy.** The PDF describes the gateway as one. Today it is a Python class that the replay
-  calls directly. It has not been put in front of real tools.
+- **AgentDojo with a model.** We only replayed the correct steps of its Slack suite through the gateway, with
+  no AI model, so these are not attack success rates. With no person to ask, version 1 of the policy stops
+  0 of 5 attacks and version 2 stops 2 of 5. If a person refuses every request, both stop 5 of 5. Neither
+  blocks any of the 21 normal tasks, but 16 of them need an approval. Version 2 was designed after seeing the
+  attacks; version 1 was committed before. See [the saved results](bench/agentdojo_slack/results/step_a_v2.md).
+  The other AgentDojo suites have not been run.
+- **No MCP proxy.** The PDF describes the gateway as one. Today it is a Python class that the replay,
+  the live tests and the AgentDojo replay call directly. It has not been put in front of real tools.
 - **Large agents.** The search is exact for small agents. For large ones it stops early and says
   "low cost" instead of "lowest cost".
 

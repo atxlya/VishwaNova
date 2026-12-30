@@ -22,7 +22,7 @@ export const Alone = ({ lines }: { lines: string[] }) => lines.length > 0 && (
   <div className="alone"><b>Not counted as an attack</b>{lines.map((l) => <p key={l}>{l}</p>)}</div>
 )
 
-export function Controls({ controls, fired, culprits = [], short = false }: { controls: Control[]; fired?: string; culprits?: string[]; short?: boolean }) {
+export function Controls({ controls, fired, culprits = [], short = false, costs = false }: { controls: Control[]; fired?: string; culprits?: string[]; short?: boolean; costs?: boolean }) {
   return (
     <ul className="controls">
       {controls.map((c) => (
@@ -30,6 +30,7 @@ export function Controls({ controls, fired, culprits = [], short = false }: { co
           <Tag>{c.id}</Tag>
           <span>{short ? c.name : c.plain}{short && culprits.includes(c.id) && '.'}{c.id === fired && <b> This rule stopped the attack.</b>}
             {culprits.includes(c.id) && <b> This is what breaks it.</b>}</span>
+          {costs && <span className="rule-cost">Cost {c.cost}</span>}
         </li>
       ))}
     </ul>

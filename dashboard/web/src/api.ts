@@ -23,6 +23,7 @@ export type AgentInfo = {
   imported: boolean
   pause: number // seconds the server waits after each live call
   nodes: GraphNode[] // empty until every label is confirmed
+  edges: { source: string; target: string }[] // where data could flow between them
   has_attack: boolean
   assumes: string | null // what the labels take for granted
   live_model: string | null // the real model that can be the agent instead

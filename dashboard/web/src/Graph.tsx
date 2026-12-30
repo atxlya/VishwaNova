@@ -1,7 +1,7 @@
 /** The live graph. It draws a scene made from real calls or a real path, and decides nothing itself. */
 import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, GraphNode } from './api'
-import { freePlace, haltOn, leaderEnd, type Layout, layOut, shieldScale, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
+import { freePlace, haltOn, touchOn, leaderEnd, type Layout, layOut, shieldScale, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
 import { LABELS, Tag, ToolName } from './parts'
 
 export type SceneStep = {
@@ -72,14 +72,18 @@ function Callout(props: { apart: number; layout: Layout; near: Point; look: stri
       ...[1.34, 1, 1.8, 0.8].map((k) => size(column * k, 1.125, 1, ' callout-tight')),
     ]
     const short = [size(Math.min(column, (tag ? 13 : 9) * rem), 1.125, 0, ' callout-tight callout-short')]
-    // What got out matters more than a faded line behind the words. A block has its words beside it too.
+    // The words belong beside what they explain, so they may lie over a faded line. What got out keeps clear if it can.
     const tries: [typeof full, Point[]][] = look === 'danger' ? [[full, lines], [full, []], [short, lines], [short, []]]
-      : [[full, lines], [short, lines], [full, []], [short, []]]
+      : [[full, []], [short, []]]
     for (const [sizes, around] of tries) {
-      for (const s of sizes) {
+      const found = sizes.flatMap((s) => {
         const at = freePlace(layout, near, s.width, s.height, clear, around, apart)
-        if (at) return { ...s, at }
-      }
+        const end = at && leaderEnd(at, near, s.width, s.height)
+        return at && end ? [{ ...s, at, far: Math.hypot(end.x - near.x, end.y - near.y) }] : []
+      })
+      // The largest that is close, or else the closest.
+      const best = found.find((f) => f.far < apart + 40) ?? found.toSorted((a, b) => a.far - b.far)[0]
+      if (best) return look === 'danger' ? found[0] : best
     }
     return null
   }, [layout, near.x, near.y, title, tag, text, clear, lines, look, apart])
@@ -157,7 +161,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
       <svg className={`wires${scene.steps.length || scene.arriving ? ' wires-calm' : ''}`} width={width} height={height} aria-hidden="true">
         <rect className="outside" x="0" y="0" width={inner.left} height={height} />
         <rect className="outside" x={inner.right} y="0" width={width - inner.right} height={height} />
-        <line className="boundary" x1={inner.left} x2={inner.left} y1="0" y2={height} />
+        <path className="boundary" d={`M ${inner.left} 0 V ${height}`} />
         {breachAt ? (
           <g key={`${scene.key} breach`} className="breach">
             <clipPath id="strip"><rect x={inner.right} y="0" width={width - inner.right} height={height} /></clipPath>
@@ -165,7 +169,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
             <path className="torn" d={`M ${inner.right} 0 V ${breachAt.y - 26} l 9 9`} />
             <path className="torn" d={`M ${inner.right} ${height} V ${breachAt.y + 26} l 9 -9`} />
           </g>
-        ) : <line className="boundary" x1={inner.right} x2={inner.right} y1="0" y2={height} />}
+        ) : <path className="boundary" d={`M ${inner.right} 0 V ${height}`} />}
         {scene.held && <path key={`${scene.key} seal`} className="seal" pathLength="1" d={`M ${inner.right} 0 V ${height}`} />}
 
         {pairs.map(([key, e], i) => (
@@ -193,10 +197,10 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         })}
 
         {lines.map(({ key, step, route }) => {
-          const share = step.stop ? haltOn(layout, route) - (12 * scale + 12) / route.length : 1
+          const share = step.stop ? touchOn(layout, route, haltOn(layout, route)) : 1
           return (
             <g key={`${scene.key} ${key}`} className={`trail ${step.danger ? 'trail-danger' : 'trail-safe'}${stopped ? ' trail-ended' : ''}`}
-              style={{ '--share': share, '--gone': 1 - share } as CSSProperties}>
+              style={{ '--share': share } as CSSProperties}>
               <path d={route.d} pathLength="1" className="trail-line" />
               <g className={`token${step.stop ? ' token-held' : ''}`} style={{ offsetPath: `path("${route.d}")` }}>
                 <circle r="13" className="token-halo" /><circle r="6.5" />

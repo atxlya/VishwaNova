@@ -17,47 +17,59 @@ export function ImportForm({ url, named, done }: { url: string; named: boolean; 
   const [server, setServer] = useState('')
   const [from, setFrom] = useState<'file' | 'server'>('file')
   const { running, error, send } = useChange<ImportResult>()
-  const missing = named && !name.trim() ? 'Give the agent a name.'
-    : from === 'file' ? !text.trim() && 'Choose a file or paste the tool definitions.' : !server.trim() && 'Enter the server address.'
+  const source = from === 'file' ? 'definitions' : 'server'
+  const missing = named && !name.trim() ? { field: 'agent-name', text: 'Give the agent a name.' }
+    : from === 'file' ? !text.trim() && { field: 'definitions', text: 'Choose a file or paste the tool definitions.' }
+      : !server.trim() && { field: 'server', text: 'Enter the server address.' }
   const [asked, setAsked] = useState(false)
   const start = (e: FormEvent) => {
     e.preventDefault()
     setAsked(true)
     if (missing) {
-      const field = named && !name.trim() ? 'agent-name' : from === 'file' ? 'definitions' : 'server'
-      return (e.currentTarget as HTMLFormElement).querySelector<HTMLElement>(`[name=${field}]`)?.focus()
+      return (e.currentTarget as HTMLFormElement).querySelector<HTMLElement>(`[name=${missing.field}]`)?.focus()
     }
     if (!running) void send(url, 'POST', { name, ...(from === 'file' ? { definitions: text } : { url: server }) }, done)
   }
+  // A mistake is explained beside the field it is about.
+  const wrong = (field: string) => asked && missing && missing.field === field
+  const say = (field: string) => wrong(field) && <p className="field-error" role="alert" id={`${field}-error`}>{(missing as { text: string }).text}</p>
+  const mark = (field: string) => (wrong(field) ? { 'aria-invalid': true, 'aria-describedby': `${field}-error` } : {})
   return (
-    <form className="import" onSubmit={start}>
-      {named && (
-        <label className="field">Name of the agent
-          <input name="agent-name" autoComplete="off" value={name} maxLength={80} placeholder="Support assistant…" onChange={(e) => setName(e.target.value)} />
-        </label>
-      )}
-      <fieldset className="ways">
-        <legend>Where are its tools listed?</legend>
-        <label><input type="radio" name="from" checked={from === 'file'} onChange={() => setFrom('file')} />
-          <span><b>In a JSON file</b>MCP tool definitions, as a server’s tools/list returns them.</span></label>
-        <label><input type="radio" name="from" checked={from === 'server'} onChange={() => setFrom('server')} />
-          <span><b>On a running MCP server</b>Only on this computer. ChainSentry asks for the list and calls no tool.</span></label>
-      </fieldset>
+    <form className="import" onSubmit={start} noValidate>
+      <div className="import-ask">
+        {named && (
+          <div className="field"><label htmlFor="agent-name">Name of the agent</label>
+            <input id="agent-name" name="agent-name" autoComplete="off" value={name} maxLength={80} placeholder="Support assistant…" {...mark('agent-name')} onChange={(e) => setName(e.target.value)} />
+            {say('agent-name')}
+          </div>
+        )}
+        <fieldset className="ways">
+          <legend>Where are its tools listed?</legend>
+          <label><input type="radio" name="from" checked={from === 'file'} onChange={() => setFrom('file')} />
+            <span><b>In a JSON file</b><span>MCP tool definitions, as a server’s tools/list returns them.</span></span></label>
+          <label><input type="radio" name="from" checked={from === 'server'} onChange={() => setFrom('server')} />
+            <span><b>On a running MCP server</b><span>Only on this computer. ChainSentry asks for the list and calls no tool.</span></span></label>
+        </fieldset>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="main">{running ? 'Reading the tools…' : 'Import tools'}</button>
+      </div>
       {from === 'file' ? (
-        <div className="field">
+        <div className="field import-from">
+          <label htmlFor="definitions">Tool definitions</label>
           <input type="file" name="definitions-file" accept=".json,application/json" aria-label="JSON file"
             onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')} />
-          <textarea name="definitions" aria-label="Tool definitions" rows={12} spellCheck={false} autoComplete="off" value={text}
-            placeholder="Or paste the JSON here…" onChange={(e) => setText(e.target.value)} />
+          <textarea id="definitions" name="definitions" spellCheck={false} autoComplete="off" value={text}
+            placeholder="Or paste the JSON here…" {...mark(source)} onChange={(e) => setText(e.target.value)} />
+          {say(source)}
         </div>
       ) : (
-        <label className="field">Server address
-          <input name="server" type="url" autoComplete="off" spellCheck={false} value={server} placeholder="http://localhost:8000/mcp…"
-            onChange={(e) => setServer(e.target.value)} />
-        </label>
+        <div className="field import-from">
+          <label htmlFor="server">Server address</label>
+          <input id="server" name="server" type="url" autoComplete="off" spellCheck={false} value={server} placeholder="http://localhost:8000/mcp…"
+            {...mark(source)} onChange={(e) => setServer(e.target.value)} />
+          {say(source)}
+        </div>
       )}
-      {(error || (asked && missing)) && <p className="error" role="alert">{error || missing}</p>}
-      <div><button className="main">{running ? 'Reading the tools…' : 'Import tools'}</button></div>
     </form>
   )
 }
@@ -123,6 +135,14 @@ export function SetupView(props: {
   }
   const at = JSON.stringify(place)
   useEffect(() => title.current?.focus({ preventScroll: true }), [at])
+  // Ticks that were never confirmed would be lost with the page.
+  const unsaved = info.tools.some((t) => t.label_status !== 'confirmed' && drafts[versionOf(t)])
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener('beforeunload', warn)
+    return () => removeEventListener('beforeunload', warn)
+  }, [unsaved])
 
   const tool = 'tool' in place ? info.tools.find((t) => t.id === place.tool) : undefined
   const draft = tool && (drafts[versionOf(tool)] ?? draftOf(tool))
@@ -222,7 +242,8 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
   const { labels, places } = draft
   const choosable = tool.hides_address ? [] : tool.args.filter((a) => a.can_be_checked)
   return (
-    <>
+    <div className="review">
+      <div className="review-ask">
       {tool.warning && <p className="steering" role="alert"><b>This description tries to steer you.</b> {tool.warning}</p>}
       <fieldset className="judgements">
         <legend>What can this tool do? Tick all that apply.</legend>
@@ -237,8 +258,7 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
               <fieldset key={label} className="judgement question">
                 <legend className="unseen">{LABELS[label].name}</legend>
                 <span>
-                  <b>{LABELS[label].name}?</b>
-                  <span>{LABELS[label].meaning}</span>
+                  <span><b>{LABELS[label].name}?</b><span>{LABELS[label].meaning}</span></span>
                   <span className="suggested"><b>You decide.</b> {s.reason}</span>
                   <span className="answers">{[true, false].map((yes) => (
                     <label key={String(yes)} className="tick">
@@ -255,8 +275,7 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
             <label key={label} className="judgement">
               <input type="checkbox" checked={labels.includes(label)} onChange={() => change({ ...draft, labels: flip(labels, label) })} />
               <span>
-                <b>{LABELS[label].name}</b>
-                <span>{LABELS[label].meaning}</span>
+                <span><b>{LABELS[label].name}</b><span>{LABELS[label].meaning}</span></span>
                 <span className="suggested"><b>{s.suggested ? 'Suggested' : 'Not suggested'}, {percent.format(s.confidence)} sure.</b> {s.reason}</span>
               </span>
             </label>
@@ -288,9 +307,18 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
           )}
         </fieldset>
       )}
-      <p className="note">Suggested by {tool.suggested_by === 'claude' ? 'Claude' : 'simple rules on this computer'}. You decide.
-        {tool.label_status !== 'confirmed' && ' The gateway blocks this tool until you confirm.'}</p>
-    </>
+      </div>
+      <aside className="card review-about" aria-label="About this tool">
+        <h3>What it takes</h3>
+        {tool.args.length ? <ul>{tool.args.map((a) => (
+          <li key={a.name}><span className="tool" translate="no">{a.name}</span>{!a.can_be_checked && <span>Cannot be compared with a list</span>}</li>))}</ul>
+          : <p className="note">It takes no arguments.</p>}
+        <h3>Who suggested the labels</h3>
+        <p className="note">{tool.suggested_by === 'claude' ? 'Claude' : 'Simple rules on this computer'}. You decide.</p>
+        <h3>What the gateway does now</h3>
+        <p className="note">{tool.label_status !== 'confirmed' ? 'It blocks this tool until you confirm.' : 'It uses the labels you confirmed.'}</p>
+      </aside>
+    </div>
   )
 }
 
@@ -324,6 +352,8 @@ function Workflows({ info, changed }: { info: AgentInfo; changed: Changed }) {
   const [removing, setRemoving] = useState<string | null>(null)
   const { running, error, send } = useChange<AgentInfo>()
   const url = `/api/agents/${info.id}/workflows`
+  const [asked, setAsked] = useState(false)
+  const missing = !asked ? null : !name.trim() ? 'task' : !steps.length ? 'step' : null
   const usable = info.tools.filter((t) => t.label_status === 'confirmed')
   return (
     <div className="columns">
@@ -347,20 +377,24 @@ function Workflows({ info, changed }: { info: AgentInfo; changed: Changed }) {
       </section>
       <form className="card" onSubmit={(e) => {
         e.preventDefault()
+        setAsked(true)
+        if (!name.trim() || !steps.length) return e.currentTarget.querySelector<HTMLElement>(`[name=${name.trim() ? 'step' : 'task'}]`)?.focus()
         void send(url, 'POST', { name, steps, unattended }, (next) => {
-          setName(''); setSteps([]); setUnattended(false); changed(next)
+          setAsked(false); setName(''); setSteps([]); setUnattended(false); changed(next)
         })
       }}>
         <h3>Add a task</h3>
         <label className="field">What the agent does
-          <input name="task" autoComplete="off" value={name} maxLength={120} placeholder="Answer a ticket…" onChange={(e) => setName(e.target.value)} />
+          <input name="task" autoComplete="off" value={name} maxLength={120} placeholder="Answer a ticket…"
+            aria-invalid={missing === 'task'} aria-describedby={missing === 'task' ? 'task-error' : undefined} onChange={(e) => setName(e.target.value)} />
         </label>
+        {missing === 'task' && <p className="field-error" role="alert" id="task-error">Say what the agent does.</p>}
         {steps.length > 0 && <ol className="flow-steps">
           {steps.map((s, i) => (
             <li key={i}>
               <ToolName id={s.tool} />
               {usable.find((t) => t.id === s.tool)?.destination && (
-                <select aria-label={`Who step ${i + 1} reaches`} value={s.anyone ? 'anyone' : 'approved'}
+                <select name={`reaches-${i + 1}`} aria-label={`Who step ${i + 1} reaches`} value={s.anyone ? 'anyone' : 'approved'}
                   onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, anyone: e.target.value === 'anyone' } : x)))}>
                   <option value="approved">approved only</option>
                   <option value="anyone">anyone</option>
@@ -371,16 +405,17 @@ function Workflows({ info, changed }: { info: AgentInfo; changed: Changed }) {
             </li>
           ))}
         </ol>}
-        <select aria-label="Add a step" value="" onChange={(e) => setSteps([...steps, { tool: e.target.value, anyone: false }])}>
+        <select name="step" aria-label="Add a step" aria-invalid={missing === 'step'} aria-describedby={missing === 'step' ? 'step-error' : undefined} value="" onChange={(e) => setSteps([...steps, { tool: e.target.value, anyone: false }])}>
           <option value="" disabled>Add a step…</option>
           {usable.map((t) => <option key={t.id}>{t.id}</option>)}
         </select>
+        {missing === 'step' && <p className="field-error" role="alert" id="step-error">Add at least one step.</p>}
         <label className="tick">
           <input type="checkbox" checked={unattended} onChange={(e) => setUnattended(e.target.checked)} />
           <span>Runs with nobody there to approve</span>
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={running || !name.trim() || !steps.length}>Add task</button>
+        <button disabled={running}>{running ? 'Saving…' : 'Add task'}</button>
       </form>
     </div>
   )

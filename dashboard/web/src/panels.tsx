@@ -3,23 +3,25 @@ import { useEffect, useRef, useState } from 'react'
 import {
   type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan,
 } from './api'
-import { Alone, Controls, Empty, LABELS, plural, Tag, ToolName, verdict } from './parts'
+import { Alone, Controls, Empty, plural, Tag, verdict } from './parts'
 import { breach, closedBy, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 export const clock = (at: Date) => time.format(at)
 
-/** Until the paths are known, what the agent has to be attacked with. */
-export function ToolsPanel({ info }: { info: AgentInfo }) {
+/** Beside the graph before anything has run: what to press, and the work that has to survive the fix. */
+export function StartPanel({ info, real }: { info: AgentInfo; real: boolean }) {
   return (
-    <section className="panel paths" aria-labelledby="tools-title">
-      <header><h2 id="tools-title">This agent’s tools</h2><span>{info.tools.length}, labels confirmed</span></header>
-      <ul className="tool-list" tabIndex={0} aria-label="Tools and their labels">
-        {info.tools.map((t) => (
-          <li key={t.id}><ToolName id={t.id} /><span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span></li>
-        ))}
-      </ul>
-      <p className="note">{info.assumes ? `${info.assumes} ` : ''}Find paths searches these for every way in.</p>
+    <section className="panel story start" aria-labelledby="start-title">
+      <div className="story-body" tabIndex={0}>
+        <h2 id="start-title" translate="no">{info.id}</h2>
+        <p>{!info.has_attack ? <>Press <b>Find paths</b> to see what a stranger could do to it.</>
+          : <>Press <b>Run attack</b> to watch what {info.imported ? 'one piece of outside text' : 'one stranger’s email'} does to it{real && ', with a real model in charge'}.</>}</p>
+        <p className="note">It has {plural(info.tools.length, 'tool')}. {info.edges.length > 0 && 'The quiet lines show where data could flow between them. '}{info.assumes}</p>
+        <h3 className="lead">Normal work that must keep running</h3>
+        {info.workflows.length ? <ol className="tasks">{info.workflows.map((w) => <li key={w.id}>{w.name}</li>)}</ol>
+          : <p className="note">No normal tasks are listed for this agent, so a fix may break its work.</p>}
+      </div>
     </section>
   )
 }

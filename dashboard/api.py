@@ -226,11 +226,12 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         a, record = find(agent)
         shown = {"id", "description", "labels", "label_status"}
         ready = all(t.confirmed for t in a.tools)
+        s = subject(agent) if ready else None
         return {"id": a.id, "imported": record is not None, "pause": pause,
                 "live_model": load_settings().model if agent is None and live else None,
                 "assumes": built_in[agent][1].assumes if record is None else None,
-                "nodes": _nodes(a) if ready else [],
-                "has_attack": ready and STORY in subject(agent).scenario.stories,
+                **(_graph(a, s.paths) if s else {"nodes": [], "edges": []}),  # where data could flow
+                "has_attack": s is not None and STORY in s.scenario.stories,
                 "tools": [t.model_dump(include=shown) | (_review(t, record) if record else {}) for t in a.tools],
                 "workflows": [_workflow(a, w) for w in a.workflows],
                 "controls": [_control(a, c.id) | {"cost_basis": c.cost_basis} for c in a.controls],

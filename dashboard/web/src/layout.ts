@@ -12,7 +12,6 @@ export type Layout = {
   boxes: Map<string, Box>
   route: (from: string, to: string) => Route
   nameSize: number // so that the longest tool name fits
-  gap: number // between two columns
   rem: number
 }
 
@@ -57,29 +56,31 @@ function route(curves: Curve[]): Route {
 export function layOut(nodes: GraphNode[], width: number, height: number, rem: number): Layout {
   const strip = clamp(56, width * 0.057, 72)
   const margin = clamp(16, width * 0.018, 24)
-  const gap = clamp(62, width * 0.085, 120)
+  // The attack is usually stopped on its way out, so there the shield needs room, and so does the way up to it.
+  const [gapIn, gapOut] = [clamp(62, width * 0.075, 110), clamp(98, width * 0.13, 180)]
   const top = 3.6 * rem
   const columns = ([0, 1, 2] as const).map((c) => nodes.filter((n) => COLUMN[n.column] === c))
   const most = Math.max(1, ...columns.map((c) => c.length))
   const usable = height - top - 14
-  const w = Math.max(140, (width - 2 * (strip + margin + gap)) / 3)
+  const w = Math.max(140, (width - 2 * (strip + margin) - gapIn - gapOut) / 3)
   // Between few tools there is room for a message; between many there is only room to tell them apart.
   const spacing = Math.max(26, usable * 0.07, most <= 3 ? 7.4 * rem : 0)
   const h = clamp(44, (usable - (most - 1) * spacing) / most, height * 0.2)
-  const lefts = [0, 1, 2].map((c) => strip + margin + c * (w + gap))
+  const lefts = [0, w + gapIn, 2 * w + gapIn + gapOut].map((x) => strip + margin + x)
+  // Every column has the same step between its tools, and is centred.
+  const step = most > 1 ? (usable - h) / (most - 1) : 0
 
   const boxes = new Map<string, Box>()
   columns.forEach((column, c) => column.forEach((n, i) => {
-    // Each column runs from the top of the graph to the bottom.
-    const y = column.length === 1 ? (usable - h) / 2 : (i * (usable - h)) / (column.length - 1)
+    const y = (usable - h - (column.length - 1) * step) / 2 + i * step
     boxes.set(n.id, { x: lefts[c], y: top + y, w, h, column: c as Box['column'] })
   }))
 
   // A line from the first column to the last goes between the tools in the middle, never behind one.
   const middles = [...boxes.values()].filter((b) => b.column === 1).sort((a, b) => a.y - b.y)
-  const gaps = middles.length
-    ? middles.length > 1 ? middles.slice(1).map((b, i) => (middles[i].y + h + b.y) / 2) : [middles[0].y - 26, middles[0].y + h + 26]
-    : []
+  // It may also pass above or below them, where the column leaves room.
+  const gaps = middles.length ? middles.slice(1).map((b, i) => (middles[i].y + h + b.y) / 2) : []
+  if (middles.length && (middles.length === 1 || middles[0].y - top > 44)) gaps.push(middles[0].y - 26, middles.at(-1)!.y + h + 26)
   // Lines that share a gap run side by side, and stay inside it.
   const apart = middles.length > 1 ? clamp(1, ((middles[1].y - middles[0].y - h) / 2 - 6) / 3, 5) : 5
   const ids = [...boxes.keys()]
@@ -106,19 +107,32 @@ export function layOut(nodes: GraphNode[], width: number, height: number, rem: n
     return route([curve(start, { x: near, y: lane }), curve({ x: near, y: lane }, { x: away, y: lane }), curve({ x: away, y: lane }, end)])
   }
   const longest = Math.max(1, ...nodes.map((n) => n.tool.length))
-  const nameSize = clamp(12, (w - 28) / (longest * 0.65), 1.625 * rem)
-  return { width, height, nameSize, gap, rem, inner: { left: strip, right: width - strip, top }, boxes, route: between }
+  const nameSize = clamp(12, (w - 24) / (longest * 0.65), 1.625 * rem)
+  return { width, height, nameSize, rem, inner: { left: strip, right: width - strip, top }, boxes, route: between }
 }
 
-/** The shield that stops an attack is as large as the space between two columns allows. */
-export const shieldScale = (layout: Layout) => clamp(1.9, layout.gap / 34, 3)
+/** The shield that stops an attack. It fits between two columns, with room to see the attack arrive. */
+export const shieldScale = (layout: Layout) => clamp(2.85, layout.width * 0.00375, 4.5)
 
 /** How far along a line its shield stands: about two thirds, or the first point after that between two columns. */
 export function haltOn(layout: Layout, route: Route): number {
   const half = 9 * shieldScale(layout) + 3
   const hidden = ({ x }: Point) => [...layout.boxes.values()].some((b) => x > b.x - half && x < b.x + b.w + half)
   for (let f = 0.66; f < 0.98; f += 0.01) if (!hidden(route.at(f))) return f
+  for (let f = 0.65; f > 0.1; f -= 0.01) if (!hidden(route.at(f))) return f
   return 0.66
+}
+
+/** How far along its line an attack gets before it touches the shield. */
+export function touchOn(layout: Layout, route: Route, halt: number): number {
+  const at = route.at(halt)
+  const scale = shieldScale(layout)
+  let f = halt
+  for (; f > 0.02; f -= 0.005) {
+    const p = route.at(f)
+    if (Math.hypot((p.x - at.x) / (8.6 * scale), (p.y - at.y) / (10.5 * scale)) > 1) break
+  }
+  return f
 }
 
 /** Where the line from a point meets a box. */

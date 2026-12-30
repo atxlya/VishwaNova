@@ -38,19 +38,19 @@ export function Decision({ plan, option, info, close }: { plan: Plan; option: Op
       <div className={`pair${rejected ? '' : ' pair-one'}${many ? ' pair-many' : ''}`}>
         {rejected && (
           <article className="side side-refused">
-            <h3>Cheapest fix, cost {rejected.cost}: rejected</h3>
+            <header><h3>Cheapest fix<b>Rejected</b></h3><p className="price"><b>{rejected.cost}</b> cost</p></header>
             <div className="verdicts">{rejected.broken.map((b) => <p key={b.workflow}>{b.plain}.</p>)}</div>
-            <Controls controls={rejected.controls} culprits={rejected.broken.flatMap((b) => b.blocked_by)} short={many} />
+            <Controls controls={rejected.controls} culprits={rejected.broken.flatMap((b) => b.blocked_by)} short={many} costs />
             {cheaper.length > 1 && <p className="more">{plural(cheaper.length - 1, 'other cheaper fix was', 'other cheaper fixes were')} rejected too. See the Fix tab.</p>}
           </article>
         )}
         <article className={closed === option.paths_total ? 'side side-safe' : 'side side-danger'}>
-          <h3>{name}, cost {option.cost}: accepted</h3>
+          <header><h3>{name}<b>Accepted</b></h3><p className="price"><b>{option.cost}</b> cost</p></header>
           <div className="verdicts">
             <p>Closes {closed} of {option.paths_total} paths.</p>
             <p>{info.workflows.length ? 'Every normal task can still run.' : 'No normal tasks are listed to check.'}</p>
           </div>
-          <Controls controls={option.controls} short={many} />
+          <Controls controls={option.controls} short={many} costs />
         </article>
       </div>
       <p className="note">{plan.exact ? 'Costs were set by hand. A lower cost means less disruption.'
@@ -80,7 +80,7 @@ export function Scorecard({ scores, info, live, close }: { scores: Scores; info:
   const closed = after.attacks_succeeded === 0
   const kept = after.workflows_finished === after.workflows
   const attacks = (value: number, total: number) => (
-    <><strong>{value}</strong><span>of {plural(total, 'attack')} succeed</span></>
+    <><strong>{value}</strong><span>of {plural(total, 'attack')}<br />succeed</span></>
   )
   return (
     <Overlay name="score" close={close} title={closed ? 'Blocks every attack path we modelled.'

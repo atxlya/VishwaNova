@@ -124,7 +124,8 @@ def test_the_dashboard_holds_no_results_and_names_no_control_or_tool(client):
 def test_the_graph_has_tools_before_any_search(client):
     agent = client.get("/api/agent").json()
     assert agent["has_attack"]
-    assert agent["nodes"] == client.post("/api/analyse").json()["nodes"]
+    after = client.post("/api/analyse").json()
+    assert agent["nodes"] == after["nodes"] and agent["edges"] == after["edges"]
 
 
 def test_each_attack_call_names_its_place_on_the_graph(client):
