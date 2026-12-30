@@ -1,0 +1,52 @@
+# The agent's tools and their security labels.
+# trusted_list names the list an argument is checked against (known contacts, approved domains).
+agent: office-assistant
+tools:
+  - id: read_inbox
+    server: mail
+    description: Read the messages in the inbox
+    args: []
+    labels: [untrusted_source]
+    label_status: confirmed
+    confidence: 1.0
+  - id: fetch_url
+    server: web
+    description: Fetch a web page
+    args:
+      - {name: domain, trusted_list: approved_domains}
+    labels: [untrusted_source, sends_out]
+    label_status: confirmed
+    confidence: 1.0
+  - id: read_file
+    server: files
+    description: Read a private file
+    args:
+      - {name: path}
+    labels: [private_data]
+    label_status: confirmed
+    confidence: 1.0
+  - id: search_contacts
+    server: contacts
+    description: Search the contact list
+    args:
+      - {name: query}
+    labels: [private_data]
+    label_status: confirmed
+    confidence: 1.0
+  - id: send_email
+    server: mail
+    description: Send an email
+    args:
+      - {name: recipient, trusted_list: known_contacts}
+      - {name: body}
+    labels: [sends_out]
+    label_status: confirmed
+    confidence: 1.0
+  - id: delete_file
+    server: files
+    description: Delete a file
+    args:
+      - {name: path}
+    labels: [destructive]
+    label_status: confirmed
+    confidence: 1.0

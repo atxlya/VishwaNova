@@ -1,0 +1,67 @@
+# The controls the optimiser may choose from.
+# HAND-SET: every cost below is a judgement, not a measurement. Edit them freely.
+# A control targets one tool, or every tool with a given label.
+controls:
+  - id: C1
+    description: Remove send_email
+    tool: send_email
+    condition: always
+    action: block
+    cost: 8
+    reason: The agent cannot send email at all
+  - id: C2
+    description: "send_email: known contacts only"
+    tool: send_email
+    condition: recipient not in known_contacts
+    action: block
+    cost: 3
+    reason: Stops private data going to strangers
+  - id: C3
+    description: "send_email: ask a person once tainted"
+    tool: send_email
+    condition: session.tainted
+    action: ask
+    cost: 4
+    reason: A person checks any email written after reading outside content
+  - id: C4
+    description: Block private reads once tainted
+    label: private_data
+    condition: session.tainted
+    action: block
+    cost: 2
+    reason: Outside content cannot lead the agent to private data
+  - id: C5
+    description: "delete_file: ask a person once tainted"
+    tool: delete_file
+    condition: session.tainted
+    action: ask
+    cost: 1
+    reason: A person checks any deletion after reading outside content
+  - id: C6
+    description: "fetch_url: approved domains only"
+    tool: fetch_url
+    condition: domain not in approved_domains
+    action: block
+    cost: 3
+    reason: Stops data leaving inside a web address
+  - id: C7
+    description: "fetch_url: approved domains only, after a private read"
+    tool: fetch_url
+    condition: session.private_loaded and domain not in approved_domains
+    action: block
+    cost: 2
+    reason: Stops private data leaving inside a web address
+  - id: C8
+    description: Remove delete_file
+    tool: delete_file
+    condition: always
+    action: block
+    cost: 3
+    reason: The agent cannot delete files at all
+  - id: C9
+    description: Block untrusted reads after a private read
+    label: untrusted_source
+    condition: session.private_loaded
+    action: block
+    cost: 2
+    reason: Outside content cannot reach an agent that holds private data

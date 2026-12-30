@@ -1,0 +1,24 @@
+# HAND-SET: likelihood and damage (1 to 5) are judgements, not measurements.
+# likelihood: how easily an outsider can place content in what this tool returns.
+# damage: how bad it is if this data leaks, or if this action is misused.
+# A labelled tool with no entry here gets the worst score, 5.
+# The phrases fill in the plain sentence shown for each path.
+risk:
+  read_inbox:
+    likelihood: 5
+    source_phrase: a stranger's email
+  fetch_url:
+    likelihood: 3
+    source_phrase: a web page
+    send_phrase: inside a web address it opens
+  read_file:
+    damage: 5
+    data_phrase: your private files
+  search_contacts:
+    damage: 3
+    data_phrase: your contact list
+  send_email:
+    send_phrase: in an email to a stranger
+  delete_file:
+    damage: 4
+    action_phrase: delete your files

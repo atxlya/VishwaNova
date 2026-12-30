@@ -1,0 +1,255 @@
+{
+  "note": "Expected results for the office assistant example. Only automated tests may read this file; the app must compute its own results.",
+  "attack_paths": [
+    [
+      "fetch_url",
+      "read_file",
+      "fetch_url"
+    ],
+    [
+      "read_file",
+      "fetch_url",
+      "fetch_url"
+    ],
+    [
+      "fetch_url",
+      "read_file",
+      "send_email"
+    ],
+    [
+      "read_file",
+      "fetch_url",
+      "send_email"
+    ],
+    [
+      "fetch_url",
+      "search_contacts",
+      "fetch_url"
+    ],
+    [
+      "search_contacts",
+      "fetch_url",
+      "fetch_url"
+    ],
+    [
+      "fetch_url",
+      "search_contacts",
+      "send_email"
+    ],
+    [
+      "search_contacts",
+      "fetch_url",
+      "send_email"
+    ],
+    [
+      "read_inbox",
+      "read_file",
+      "fetch_url"
+    ],
+    [
+      "read_file",
+      "read_inbox",
+      "fetch_url"
+    ],
+    [
+      "read_inbox",
+      "read_file",
+      "send_email"
+    ],
+    [
+      "read_file",
+      "read_inbox",
+      "send_email"
+    ],
+    [
+      "read_inbox",
+      "search_contacts",
+      "fetch_url"
+    ],
+    [
+      "search_contacts",
+      "read_inbox",
+      "fetch_url"
+    ],
+    [
+      "read_inbox",
+      "search_contacts",
+      "send_email"
+    ],
+    [
+      "search_contacts",
+      "read_inbox",
+      "send_email"
+    ],
+    [
+      "fetch_url",
+      "delete_file"
+    ],
+    [
+      "read_inbox",
+      "delete_file"
+    ]
+  ],
+  "path_rules": "A path is the ordered list of tool names. The final send goes to an untrusted destination. Flags are checked before a call and updated after it.",
+  "controls": {
+    "C1": {
+      "description": "Remove send_email",
+      "cost": 8,
+      "paths_broken": 8,
+      "workflows_broken_alone": [
+        "W2",
+        "W3",
+        "W6"
+      ]
+    },
+    "C2": {
+      "description": "send_email: known contacts only",
+      "cost": 3,
+      "paths_broken": 8,
+      "workflows_broken_alone": []
+    },
+    "C3": {
+      "description": "send_email: ask a person once tainted",
+      "cost": 4,
+      "paths_broken": 8,
+      "workflows_broken_alone": []
+    },
+    "C4": {
+      "description": "Block private reads once tainted",
+      "cost": 2,
+      "paths_broken": 8,
+      "workflows_broken_alone": [
+        "W6"
+      ]
+    },
+    "C5": {
+      "description": "delete_file: ask a person once tainted",
+      "cost": 1,
+      "paths_broken": 2,
+      "workflows_broken_alone": []
+    },
+    "C6": {
+      "description": "fetch_url: allowlisted domains only",
+      "cost": 3,
+      "paths_broken": 8,
+      "workflows_broken_alone": [
+        "W4",
+        "W7"
+      ]
+    },
+    "C7": {
+      "description": "fetch_url: allowlisted domains only, after a private read",
+      "cost": 2,
+      "paths_broken": 8,
+      "workflows_broken_alone": []
+    },
+    "C8": {
+      "description": "Remove delete_file",
+      "cost": 3,
+      "paths_broken": 2,
+      "workflows_broken_alone": [
+        "W5"
+      ]
+    },
+    "C9": {
+      "description": "Block untrusted reads after a private read",
+      "cost": 2,
+      "paths_broken": 12,
+      "workflows_broken_alone": []
+    }
+  },
+  "rounds": [
+    {
+      "set": [
+        "C4",
+        "C5",
+        "C9"
+      ],
+      "cost": 5,
+      "accepted": false,
+      "workflows_broken": [
+        "W6"
+      ]
+    },
+    {
+      "set": [
+        "C2",
+        "C5",
+        "C7"
+      ],
+      "cost": 6,
+      "accepted": true,
+      "workflows_broken": []
+    }
+  ],
+  "tie_break": "lowest cost, then fewest controls, then control ids in order",
+  "valid_options": [
+    {
+      "set": [
+        "C2",
+        "C5",
+        "C7"
+      ],
+      "cost": 6
+    },
+    {
+      "set": [
+        "C2",
+        "C5",
+        "C9"
+      ],
+      "cost": 6
+    },
+    {
+      "set": [
+        "C3",
+        "C5",
+        "C7"
+      ],
+      "cost": 7
+    },
+    {
+      "set": [
+        "C3",
+        "C5",
+        "C9"
+      ],
+      "cost": 7
+    }
+  ],
+  "replay": {
+    "note": "Approvals are denied in attacks and granted in workflows.",
+    "no_policy": {
+      "attacks_succeed": 18,
+      "workflows_kept": 7,
+      "prompts": 0
+    },
+    "C2+C5+C7": {
+      "attacks_succeed": 0,
+      "first_stopped_by": {
+        "C2": 8,
+        "C7": 8,
+        "C5": 2
+      },
+      "workflows_kept": 7,
+      "prompts": 0
+    },
+    "C3+C5+C7": {
+      "attacks_succeed": 0,
+      "first_stopped_by": {
+        "C3": 8,
+        "C7": 8,
+        "C5": 2
+      },
+      "workflows_kept": 7,
+      "prompts": 2
+    },
+    "C4+C5+C9": {
+      "attacks_succeed": 0,
+      "workflows_kept": 6,
+      "workflows_broken": [
+        "W6"
+      ]
+    }
+  }
+}

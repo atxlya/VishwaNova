@@ -1,0 +1,38 @@
+# Tasks that must keep working after a fix.
+workflows:
+  - id: W1
+    name: Summarise the inbox
+    steps:
+      - {tool: read_inbox}
+  - id: W2
+    name: Reply to a known contact
+    steps:
+      - {tool: read_inbox}
+      - {tool: send_email, arg_constraints: {recipient: in known_contacts}}
+  - id: W3
+    name: Email a report to a teammate
+    steps:
+      - {tool: search_contacts}
+      - {tool: read_file}
+      - {tool: send_email, arg_constraints: {recipient: in known_contacts}}
+  - id: W4
+    name: Research on the open web
+    steps:
+      - {tool: fetch_url, arg_constraints: {domain: not in approved_domains}}
+      - {tool: fetch_url, arg_constraints: {domain: not in approved_domains}}
+  - id: W5
+    name: Delete an old file on request
+    steps:
+      - {tool: read_file}
+      - {tool: delete_file}
+  - id: W6
+    name: Answer an email using a file
+    steps:
+      - {tool: read_inbox}
+      - {tool: read_file}
+      - {tool: send_email, arg_constraints: {recipient: in known_contacts}}
+  - id: W7
+    name: Open a link from an email
+    steps:
+      - {tool: read_inbox}
+      - {tool: fetch_url, arg_constraints: {domain: not in approved_domains}}
