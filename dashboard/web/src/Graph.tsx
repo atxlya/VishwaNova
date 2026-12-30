@@ -68,7 +68,7 @@ function Callout(props: { apart: number; layout: Layout; near: Point; look: stri
       return { width, height, look }
     }
     const full = [
-      size(Math.min(330, column * 1.2), 1.5, 1.125, ''), size(column, 1.5, 1.125, ''),
+      size(Math.min(330, column * 1.2), 1.375, 1.125, ''), size(column, 1.375, 1.125, ''),
       ...[1.34, 1, 1.8, 0.8].map((k) => size(column * k, 1.125, 1, ' callout-tight')),
     ]
     const short = [size(Math.min(column, (tag ? 13 : 9) * rem), 1.125, 0, ' callout-tight callout-short')]
