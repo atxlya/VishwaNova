@@ -54,7 +54,7 @@ function Shield({ at, action, scale }: { at: Point; action: string; scale?: numb
   )
 }
 
-function Callout(props: { apart: number; layout: Layout; near: Point; look: string; clear: Point[]; lines: Point[]; title: string; tag?: string; text: string }) {
+function Callout(props: { outside?: boolean; apart: number; layout: Layout; near: Point; look: string; clear: Point[]; lines: Point[]; title: string; tag?: string; text: string }) {
   const { apart, layout, near, look, clear, lines, title, tag, text } = props
   const { rem } = layout
   const column = [...layout.boxes.values()][0]?.w ?? 200
@@ -91,7 +91,7 @@ function Callout(props: { apart: number; layout: Layout; near: Point; look: stri
   const { at, width, height } = placed
   const edge = leaderEnd(at, near, width, height)
   return (
-    <div className={`callout callout-${look}${placed.look}`}>
+    <div className={`callout callout-${look}${placed.look}${props.outside ? ' callout-outside' : ''}`}>
       <svg className="leader" aria-hidden="true"><line x1={near.x} y1={near.y} x2={edge.x} y2={edge.y} /></svg>
       <div className="callout-box" style={{ left: at.x, top: at.y, width, minHeight: height }}>
         <b>{title}{tag && <> <Tag>{tag}</Tag></>}</b><span>{text}</span>
@@ -249,7 +249,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         <Callout apart={12} layout={layout} near={coming} clear={clear} lines={wires} look="danger" title="A stranger’s text arrives" text={scene.arriving.from} />
       )}
       {scene.left && out && (
-        <Callout key={`${scene.key} left`} apart={12} layout={layout} near={{ x: taken!.x, y: taken!.y + 14 }} clear={clear} lines={wires} look="danger" title="It got out" text={scene.left.text} />
+        <Callout key={`${scene.key} left`} outside apart={12} layout={layout} near={{ x: taken!.x, y: taken!.y + 14 }} clear={clear} lines={wires} look="danger" title="It got out" text={scene.left.text} />
       )}
       {stopAt && (
         <Callout key={`${scene.key} held`} apart={13 * scale} layout={layout} near={stopAt} clear={clear} lines={wires}

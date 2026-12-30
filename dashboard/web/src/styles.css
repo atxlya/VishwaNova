@@ -93,7 +93,7 @@ option { background: var(--raised); color: var(--text); }
 .event .tool { white-space: nowrap; }
 .unseen { position: absolute; clip-path: inset(50%); }
 .paths { flex: 1; }
-.paths ol { flex: 1; overflow-y: auto; min-height: 0; border-top: 1px solid var(--line); }
+.paths ol { flex: 1; overflow-y: auto; min-height: 0; border-top: 1px solid var(--line); padding-bottom: 3rem; mask-image: linear-gradient(#000 calc(100% - 3.5rem), transparent); }
 .paths ol, .story-body, .work, .setup-tools ul { overscroll-behavior: contain; }
 .paths li { content-visibility: auto; contain-intrinsic-size: auto 3.6rem; }
 .paths .note { padding: var(--space-2) var(--space-4); border-top: 1px solid var(--line); }
@@ -177,12 +177,17 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .now::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity var(--settle); background: var(--wash, var(--panel)); }
 .now-danger { --wash: var(--danger-back); } .now-safe { --wash: var(--safe-back); } .now-ask { --wash: var(--ask-back); }
 .now-danger::before, .now-safe::before, .now-ask::before { opacity: 1; }
-.now-words { min-width: 0; }
+.now-words { flex: 1; min-width: 0; container-type: inline-size; }
+/* As large as the opening if the words fit on one line. The bar keeps its height, so the graph never moves. */
+.now.now-big h2 { font-size: clamp(var(--type-5), calc(100cqi / (var(--letters) * .48)), var(--type-display)); line-height: 1.06; }
 .now h2 { font-size: var(--type-5); font-weight: var(--bold); letter-spacing: var(--tight); line-height: 1.12; overflow-wrap: anywhere; }
 .now p { color: var(--soft); font-size: var(--type-3); margin-top: var(--space-1); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .now:has(.bad) { height: auto; min-height: 7.7rem; } .now p:has(.bad) { display: block; overflow-wrap: anywhere; }  /* a failure is never cut short */
 .now-danger h2 { color: var(--danger); } .now-safe h2 { color: var(--safe); } .now-ask h2 { color: var(--ask); }
-.now-do { display: flex; gap: var(--space-2); flex: none; }
+.now-do { display: flex; gap: var(--space-2); flex: none; position: relative; }
+/* Under the main button, which stays where it is at every step. */
+.now-more { position: absolute; inset: calc(100% + .15rem) 0 auto; display: flex; justify-content: center; gap: var(--space-1); }
+.now-do .now-more button { min-height: 1.85rem; padding: 0 var(--space-3); font-size: var(--type-2); border-color: transparent; text-decoration: underline; text-underline-offset: .2em; }
 .now-do button { min-height: 3.1rem; font-size: var(--type-3); }
 .now-do .main { min-width: 12.5rem; }
 .track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 0 var(--space-5); color: var(--soft); font-stretch: var(--narrow); }
@@ -207,7 +212,7 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .trail { --gone: 0; }
 .trail-danger { --trail: var(--danger); } .trail-safe { --trail: var(--accent); }
 .trail-line { stroke: var(--trail); stroke-width: 4.5; stroke-linecap: butt; stroke-dasharray: var(--share) 2; animation: run var(--pace) var(--ease) backwards; }
-.token { fill: var(--accent); offset-rotate: 0deg; offset-distance: 100%; opacity: 0; animation: travel var(--pace) var(--ease); }
+.token { fill: var(--trail); offset-rotate: 0deg; offset-distance: 100%; opacity: 0; animation: travel var(--pace) var(--ease); }
 .token-halo { fill: var(--trail); opacity: .45; }
 
 /* The leak. The file is carried out, the edge of the agent tears where it passed, and the outside fills with red. */
@@ -215,23 +220,23 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .taken path { fill: var(--danger); stroke: var(--on-danger); stroke-width: 1.6; stroke-linejoin: round; }
 .taken { animation: carried .75s var(--ease) backwards; }
 .flood { fill: var(--danger-deep); transform-box: fill-box; transform-origin: center; animation: flood .9s .38s var(--ease) backwards; }
-.torn { stroke: var(--danger); stroke-width: 3; fill: none; animation: appear .15s .36s backwards; }
+.torn { stroke: var(--torn); stroke-width: 4; fill: none; animation: appear .15s .36s backwards; }
 .breach-ring { fill: none; stroke: var(--danger); stroke-width: 2.5; opacity: 0; animation: ring .9s .36s var(--ease); }
 .zone.zone-breached { color: var(--on-danger); font-weight: var(--bold); }
 
 /* The block. The attack runs into the shield, the shield takes it, and only then does the agent's edge close. */
 .trail-ended .trail-line { opacity: .5; animation: run var(--pace) var(--ease) backwards, dim .5s calc(var(--pace) + .15s) backwards; }
 .seal { stroke: var(--safe); stroke-width: 4; stroke-dasharray: 1; animation: draw .7s var(--ease) backwards; }
-.token-held { opacity: 1; fill: var(--text); offset-distance: calc(var(--share) * 100%); animation: charge var(--pace) cubic-bezier(.5, 0, .85, .6), thrown .45s var(--pace) var(--ease); }
+.token-held { offset-distance: calc(var(--share) * 100%); animation: charge var(--pace) cubic-bezier(.5, 0, .85, .6), thrown .45s var(--pace) var(--ease); }
 .trail:has(.token-held) .trail-line { animation-timing-function: cubic-bezier(.5, 0, .85, .6), ease; }
 .token-held .token-halo { opacity: 0; animation: spent var(--pace) step-end; }
-.shield path { fill: var(--panel) !important; stroke: var(--shield); stroke-width: 2; }
+.shield path { fill: var(--panel); stroke: var(--shield); stroke-width: 2; }
 .shield { --shield: var(--safe); animation: land .4s var(--ease) backwards; }
 .shield-ask { --shield: var(--ask); }
 .shield-big { animation: land .35s calc(var(--pace) * .3) var(--ease) backwards, brace .5s var(--pace) var(--ease); }
 .shield path { transform: scale(var(--scale)); }
-.shield-big path { fill: var(--shield) !important; stroke: var(--back); stroke-width: 1; }
-.shield-big .shield-mark { fill: none !important; stroke-width: 2.4; }
+.shield-big path { fill: var(--shield); stroke: var(--back); stroke-width: 1; animation: harden .12s var(--pace) backwards; }
+.shield-big .shield-mark { fill: none; stroke-width: 2.4; animation: appear .12s var(--pace) backwards; }
 .shield-ring { fill: none; stroke: var(--shield); stroke-width: 1.5; opacity: 0; animation: ring .9s var(--pace) var(--ease); }
 .shield-ring-late { animation-delay: calc(var(--pace) + .14s); }
 .zone { transition: left .5s var(--ease), width .5s var(--ease); position: absolute; top: .8rem; text-align: center; color: var(--soft); white-space: nowrap; }
@@ -253,6 +258,7 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .callout-tight .callout-box { font-size: var(--type-2); } .callout-tight b { font-size: var(--type-3); }
 .callout-tight .callout-box { padding-block: 0; gap: 0; line-height: 1.2; }
 .callout-short .callout-box > span { display: none; }
+.callout-outside .leader line { stroke: var(--on-danger); } .callout-outside .callout-box { border-color: var(--torn); }
 .callout .tag { color: var(--look); border-color: var(--look); }
 
 @keyframes draw { from { stroke-dashoffset: 1; } }
@@ -260,8 +266,9 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 @keyframes travel { from { offset-distance: 0%; opacity: 1; } 95% { opacity: 1; } }
 @keyframes carried { from { transform: translateX(var(--from)) scale(.6); } 60% { transform: translateX(4px) scale(1.35); } }
 @keyframes flood { from { transform: scale(0); } }
-@keyframes charge { from { offset-distance: 0%; fill: var(--accent); } to { offset-distance: calc(var(--share) * 100%); fill: var(--accent); } }
-@keyframes thrown { from { offset-distance: calc(var(--share) * 100%); fill: var(--accent); } 35% { offset-distance: calc(var(--share) * 100% - 1.5rem); } }
+@keyframes charge { from { offset-distance: 0%; opacity: 1; } to { offset-distance: calc(var(--share) * 100%); opacity: 1; } }
+@keyframes thrown { from { offset-distance: calc(var(--share) * 100%); opacity: 1; } 35%, to { offset-distance: calc(var(--share) * 100% - 1.5rem); } 35% { opacity: 1; } }
+@keyframes harden { from { fill: var(--panel); stroke: var(--shield); stroke-width: 2; } }
 @keyframes dim { from { opacity: 1; } }
 @keyframes spent { from { opacity: .45; } }
 @keyframes brace { 18% { transform: translateX(7px) scale(.9); } 50% { transform: translateX(-2px) scale(1.07); } }
@@ -418,7 +425,7 @@ textarea { font-family: var(--mono); resize: vertical; }
   .results { grid-template: none; gap: var(--space-4); } .result { grid-row: auto; grid-template-rows: none; } .review, .import { grid-template-columns: minmax(0, 1fr); } .legend { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4); }
   .room { height: auto; overflow: visible; } .deck { grid-template-columns: minmax(0, 1fr); }
   .stage { order: -1; } .view { flex: none; height: 34rem; overflow-x: auto; } .view-graph { min-width: 46rem; }
-  .now { flex-wrap: wrap; height: auto; } .track { display: none; } .left, .right { border: 0; border-top: 1px solid var(--line); }
+  .now { flex-wrap: wrap; height: auto; } .now-words { flex-basis: 16rem; } .now-do { flex-wrap: wrap; } .now-more { position: static; } .track { display: none; } .left, .right { border: 0; border-top: 1px solid var(--line); }
   .paths ol { max-height: 26rem; } .status { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
   .timeline { height: auto; grid-template-columns: minmax(0, 1fr); } .timeline ol { height: 8rem; } .columns { grid-template-columns: 1fr; } .deck-setup .stage { order: 0; }
   .evidence > header { flex-wrap: wrap; } .results { grid-template-columns: minmax(0, 1fr); } .result { min-width: 0; }

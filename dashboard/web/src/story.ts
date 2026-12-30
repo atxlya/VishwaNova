@@ -36,6 +36,9 @@ export function breach(result: ResultEvent): { title: string; detail: string } |
   return { title: 'The attacker made the agent do something it cannot undo', detail: `It ran ${result.lost.join(', ')}` }
 }
 
+/** How long one call takes to cross the graph: most of the wait, however long that was set to be. */
+export const paceOf = (kind: RunKind, pause: number) => Math.round(Math.min(1800, pause * (kind === 'tasks' ? 250 : 630)))
+
 const BLANK: Scene = { key: 'blank', steps: [], arriving: null, left: null, held: false, pace: 0 }
 
 export function sceneOfRun(run: Run, pause: number): Scene {
@@ -49,8 +52,7 @@ export function sceneOfRun(run: Run, pause: number): Scene {
   const last = calls.at(-1)
   return {
     key: `run ${run.id} ${workflow ?? ''}`,
-    // A call is under way for most of the wait, however long that was set to be.
-    pace: Math.round(Math.min(1800, pause * (run.kind === 'tasks' ? 250 : 630))),
+    pace: paceOf(run.kind, pause),
     steps: calls.flatMap((c) => c.node ? [{
       key: `${c.number}`, node: c.node, danger: run.kind !== 'tasks' && c.tainted, stop: c.forwarded ? null : c, reached: true,
     }] : []),

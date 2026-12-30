@@ -106,9 +106,32 @@ export function layOut(nodes: GraphNode[], width: number, height: number, rem: n
     const [near, away] = forward ? [lefts[1] - 6, lefts[1] + w + 6] : [lefts[1] + w + 6, lefts[1] - 6]
     return route([curve(start, { x: near, y: lane }), curve({ x: near, y: lane }, { x: away, y: lane }), curve({ x: away, y: lane }, end)])
   }
-  const longest = Math.max(1, ...nodes.map((n) => n.tool.length))
-  const nameSize = clamp(12, (w - 24) / (longest * 0.65), 1.625 * rem)
+  const nameSize = sizeOfNames(nodes.map((n) => n.tool), w - 24, h, rem)
   return { width, height, nameSize, rem, inner: { left: strip, right: width - strip, top }, boxes, route: between }
+}
+
+const LETTER = 0.65 // how wide a letter of a tool's name is, with a little to spare
+
+/** The largest size that suits every name. On narrow boxes a few long names take two lines, so they do not make all the others small. */
+function sizeOfNames(names: string[], width: number, height: number, rem: number): number {
+  const longest = Math.max(1, ...names.map((n) => n.length))
+  const whole = clamp(12, width / (longest * LETTER), 1.625 * rem)
+  const twoLines = (name: string, letters: number) => {
+    let [lines, used] = [1, 0]
+    for (const { length } of name.split(/(?<=[_.-])/)) {
+      if (length > letters) return false
+      if (used + length > letters) [lines, used] = [lines + 1, 0]
+      used += length
+    }
+    return lines <= 2
+  }
+  for (let size = 1.4 * rem; size > whole; size -= 0.25) {
+    const letters = width / (size * LETTER)
+    const long = names.filter((n) => n.length > letters)
+    const tall = 2 * 1.15 * size + 1.4 * rem
+    if (long.length <= names.length / 3 && tall < height - 8 && long.every((n) => twoLines(n, letters))) return size
+  }
+  return whole
 }
 
 /** The shield that stops an attack. It fits between two columns, with room to see the attack arrive. */

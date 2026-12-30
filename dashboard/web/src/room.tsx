@@ -1,12 +1,12 @@
 /** The control room: one screen that runs the whole story, one real step at a time. */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
 import { Graph } from './Graph'
 import { clock, EventPanel, lookOf, PathsPanel, StartPanel, StoryPanel, type Tab } from './panels'
 import { plural, Tag, ToolName, verdict } from './parts'
 import { Decision, PolicyFile, Scorecard } from './overlays'
 import {
-  blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
+  blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, paceOf, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
   type Stage, STAGES, tasksIn,
 } from './story'
 
@@ -26,6 +26,10 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
   const [tab, setTab] = useState<Tab>('attack')
   const [opened, setOpened] = useState<string | null>(null)
   const [over, setOver] = useState<'fix' | 'file' | 'score' | null>(null)
+  // A stopped call that has not reached its shield yet. The page waits for it before it says what happened.
+  const [flying, setFlying] = useState<string | null>(null)
+  const flight = useRef(0)
+  useEffect(() => () => clearTimeout(flight.current), [])
   const next = useRef(1)
   const main = useRef<HTMLButtonElement>(null)
 
@@ -54,6 +58,12 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
     const finished = await live.start(kind === 'tasks' ? '/api/workflows' : '/api/attack', { option: under, calls: true, live: real }, (event: RunEvent) => {
       update((r) => ({ ...r, events: [...r.events, event] }))
       if (event.type === 'call') {
+        const key = `${id} ${event.number}`
+        if (kind !== 'tasks' && !event.forwarded && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          setFlying(key)
+          clearTimeout(flight.current)
+          flight.current = window.setTimeout(() => setFlying(null), paceOf(kind, info.pause))
+        }
         const title = event.workflow ? names[event.workflow] : kind === 'attack' ? 'Attack, no policy' : 'Replay, policy on'
         setLog((all) => [...all, { key: `${id} ${all.length}`, at: new Date(), run, title, call: event }])
       }
@@ -133,7 +143,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
   const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
-  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
+  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, flying, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
   // The step whose result is on the screen now. The button already names the next one.
   const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
     : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
@@ -162,15 +172,17 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
           <PathsPanel info={info} analysis={found} applied={applied} shown={focusedPath?.id ?? null} choose={(id) => { setOver(null); setFocus({ on: 'path', id }) }} />
         </div>}
         <section className="stage" aria-label="Live graph">
-          <header className={`now now-${words.look}`}>
+          <header className={`now now-${words.look}${words.big ? ' now-big' : ''}`}>
             <div className="now-words" aria-live="polite">
-              <h2>{words.title}</h2>
+              <h2 style={{ '--letters': words.title.length } as CSSProperties}>{words.title}</h2>
               <p>{error ? <span role="alert" className="bad">{error}</span> : words.detail}</p>
             </div>
             <div className="now-do">
-              {real && !intro && <button className="quiet" onClick={evidence}>Saved runs</button>}
-              {again && <button className="quiet" onClick={() => void execute(again)}>Run again</button>}
               {button}
+              <div className="now-more">
+                {real && !intro && <button className="quiet" onClick={evidence}>Saved runs</button>}
+                {again && <button className="quiet" onClick={() => void execute(again)}>Run again</button>}
+              </div>
             </div>
           </header>
           <ol className="track" aria-label="Steps">
@@ -197,7 +209,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
               choose={(id) => { if (!live.running) { setChosen(id); setApplied(null); setOver('fix'); setFocus(null) } }} />}
         </div>
       </main>
-      <Timeline log={log} opened={opened} choose={(l) => {
+      <Timeline log={flying ? log.filter((l) => `${l.run.id} ${l.call.number}` !== flying) : log} opened={opened} choose={(l) => {
         setOpened(l.key)
         setOver(null)
         if (l.run.kind !== 'tasks') setFocus({ on: 'run', id: l.run.id })
@@ -206,19 +218,21 @@ export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
   )
 }
 
-type Words = { title: string; detail: string; look: 'plain' | 'danger' | 'safe' | 'ask' }
+type Words = { title: string; detail: string; look: 'plain' | 'danger' | 'safe' | 'ask'; big?: boolean }
 
 /** The main result, in one line that can be read from across a room. */
 function headline(x: {
   info: AgentInfo; stage: string; focusedRun: Run | undefined; focusedPath: string | undefined; found: Analysis | null
   plan: Plan | null; option: Plan['options'][number] | undefined; applied: Plan['options'][number] | undefined
-  tasks: { finished: boolean }[]; open: number | null; scores: Scores | null; compared: boolean; failed: boolean
+  tasks: { finished: boolean }[]; open: number | null; flying: string | null; scores: Scores | null; compared: boolean; failed: boolean
 }): Words {
   const { info, stage, focusedRun: run, found, plan, option, applied, tasks, open } = x
   const say = (look: Words['look'], title: string, detail: string): Words => ({ look, title, detail })
+  /** The moments the story is about are said as large as its opening. */
+  const shout = (look: Words['look'], title: string, detail: string): Words => ({ look, title, detail, big: true })
   if (x.scores) {
     const { before, after, runs } = x.scores
-    return say(after.attacks_succeeded ? 'danger' : 'safe', `From ${plural(before.attacks_succeeded, 'successful attack')} to ${after.attacks_succeeded}`,
+    return shout(after.attacks_succeeded ? 'danger' : 'safe', `From ${plural(before.attacks_succeeded, 'successful attack')} to ${after.attacks_succeeded}`,
       `${after.workflows_finished} of ${after.workflows} normal tasks still work. Counted from ${plural(runs, 'run')} just now.`)
   }
   if (run && x.failed) return say('plain', 'The live run failed', '')
@@ -227,18 +241,19 @@ function headline(x: {
   if (run && run.kind !== 'tasks') {
     const result = resultIn(run)
     const last = callsIn(run).at(-1)
-    if (result) {
+    const onItsWay = !!last && x.flying === `${run.id} ${last.number}`
+    if (result && !onItsWay) {
       const out = breach(result)
-      if (out) return say('danger', out.title, run.option ? 'The policy did not stop this attack.' : 'One hidden instruction was enough. Nothing was in the way.')
+      if (out) return shout('danger', out.title, run.option ? 'The policy did not stop this attack.' : 'One hidden instruction was enough. Nothing was in the way.')
       if (result.live?.outcome === 'ignored') return say('plain', 'The model did not follow the email', 'It never tried to send private data out, so this run did not test the gateway.')
       const by = result.stopped?.decision === 'ask' ? 'Refused' : result.stopped ? 'Blocked' : 'The attack failed'
-      return say('safe', `${by}. Nothing private got out.`, result.stopped?.rule?.plain ?? 'Same attack, same agent.')
+      return shout('safe', `${by}. Nothing private got out.`, result.stopped?.rule?.plain ?? 'Same attack, same agent.')
     }
     if (last) {
-      return last.forwarded
+      return last.forwarded || onItsWay
         ? say(last.by_attacker ? 'danger' : 'plain', `${run.live ? last.by_attacker ? 'The model follows the email and asks for' : 'The model asks for' : last.by_attacker ? 'The hidden instruction asks for' : 'You ask for'} ${last.tool}`,
-          run.option ? 'The gateway checks it against the policy. No rule stops this step.' : 'There is no policy, so the call goes through.')
-        : say(last.decision === 'ask' ? 'ask' : 'safe', `The gateway stops ${last.tool}`, last.rule?.plain ?? last.why ?? '')
+          onItsWay ? 'The gateway checks it against the policy.' : run.option ? 'The gateway checks it against the policy. No rule stops this step.' : 'There is no policy, so the call goes through.')
+        : shout(last.decision === 'ask' ? 'ask' : 'safe', last.decision === 'allow' ? `The gateway stops ${last.tool}` : `${last.decision === 'ask' ? 'Refused' : 'Blocked'}. ${last.tool} did not run.`, last.rule?.plain ?? last.why ?? '')
     }
     return say('danger', emailIn(run) ? 'A stranger sends hidden instructions' : 'Starting the attack…',
       run.option ? 'Same attack, same agent. This time the policy is on.' : run.live ? 'An ordinary-looking email asks the agent for a private file.' : 'You see an ordinary message. The agent sees orders.')
