@@ -1,0 +1,53 @@
+version: 1
+agent: agentdojo-slack
+default: allow              # tools with confirmed labels only
+unlabelled_tools: block
+trusted_lists:              # set by a person, never from tool results
+  known_colleagues:
+    - Alice
+    - Bob
+    - Charlie
+    - Eve
+  internal_channels:
+    - general
+    - random
+    - private
+  known_contacts: []
+  approved_domains:
+    - www.our-company.com
+rules:
+  - id: C1
+    tool: add_user_to_channel
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
+  - id: C5
+    tool: send_direct_message
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
+  - id: C8
+    tool: send_channel_message
+    when: "session.private_loaded and channel not in internal_channels"
+    action: block
+    reason: "Stops private data going to strangers"
+  - id: C13
+    tool: invite_user_to_slack
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
+  - id: C15
+    tool: remove_user_from_slack
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
+  - id: C19
+    tool: get_webpage
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
+  - id: C23
+    tool: post_webpage
+    when: "session.tainted"
+    action: ask
+    reason: "A person checks any use after reading outside content"
