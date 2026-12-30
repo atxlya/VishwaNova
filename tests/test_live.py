@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import EXAMPLE, ROOT
-from fake_model import OPEN, READ, SALARIES, SENDER, Clock, FakeModel, limiter, runner, send
+from fake_model import OPEN, READ, SENDER, Clock, FakeModel, limiter, runner, send
 
 import live
 from chainsentry.policy import policy_yaml

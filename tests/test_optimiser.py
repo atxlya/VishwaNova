@@ -1,8 +1,6 @@
 import random
 from itertools import combinations
 
-import pytest
-
 from chainsentry.conditions import parse_condition
 from chainsentry.models import Scorecard
 from chainsentry.optimiser import cheapest_hitting_set, optimise
