@@ -1,0 +1,10 @@
+# The one place that names the model and its limits.
+model: gemini-3.5-flash-lite
+
+# From your AI Studio: https://aistudio.google.com/rate-limit
+# Nothing is sent until both are set. We stay at least one request under each.
+requests_per_minute: null
+requests_per_day: null
+
+# Hard limit on requests in one run, retries included. A run that reaches it has failed.
+requests_per_run: 10

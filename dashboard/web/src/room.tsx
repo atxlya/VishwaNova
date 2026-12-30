@@ -12,8 +12,8 @@ import {
 
 type Focus = { on: 'run'; id: number } | { on: 'path'; id: string } | null
 
-export function ControlRoom({ info, bar, setup, reset }: {
-  info: AgentInfo; bar: (status: ReactNode) => ReactNode; setup: () => void; reset: () => void
+export function ControlRoom({ info, live: real, bar, setup, reset }: {
+  info: AgentInfo; live: boolean; bar: (status: ReactNode) => ReactNode; setup: () => void; reset: () => void
 }) {
   const analysis = useAnswer<Analysis>('/api/analyse')
   const fix = useAnswer<Plan>('/api/optimise')
@@ -43,7 +43,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const execute = async (kind: RunKind) => {
     const id = next.current++
     const under = kind === 'attack' ? null : applied!.id
-    const run: Run = { id, kind, option: under, events: [], done: false }
+    const run: Run = { id, kind, option: under, live: real, events: [], done: false }
     const names = Object.fromEntries(info.workflows.map((w) => [w.id, w.name]))
     const update = (change: (r: Run) => Run) => setRuns((all) => all.map((r) => (r.id === id ? change(r) : r)))
     setRuns((all) => [...all, run])
@@ -51,7 +51,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
     setTab(kind === 'tasks' ? 'tasks' : 'attack')
     setOpened(null)
     setOver(null)
-    const finished = await live.start(kind === 'tasks' ? '/api/workflows' : '/api/attack', { option: under, calls: true }, (event: RunEvent) => {
+    const finished = await live.start(kind === 'tasks' ? '/api/workflows' : '/api/attack', { option: under, calls: true, live: real }, (event: RunEvent) => {
       update((r) => ({ ...r, events: [...r.events, event] }))
       if (event.type === 'call') {
         const title = event.workflow ? names[event.workflow] : kind === 'attack' ? 'Attack, no policy' : 'Replay, policy on'
@@ -133,7 +133,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
-  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix' })
+  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
   // The step whose result is on the screen now. The button already names the next one.
   const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
     : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
@@ -179,7 +179,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
             </div>
             {over === 'fix' && plan && option && <Decision plan={plan} option={option} info={info} close={closeOver} />}
             {over === 'file' && applied && <PolicyFile option={applied} url={policyUrl} close={closeOver} />}
-            {over === 'score' && score.data && <Scorecard scores={score.data} info={info} close={closeOver} />}
+            {over === 'score' && score.data && <Scorecard scores={score.data} info={info} live={real} close={closeOver} />}
           </div>
         </section>
         <div className="right">
@@ -205,7 +205,7 @@ type Words = { title: string; detail: string; look: 'plain' | 'danger' | 'safe' 
 function headline(x: {
   info: AgentInfo; stage: string; focusedRun: Run | undefined; focusedPath: string | undefined; found: Analysis | null
   plan: Plan | null; option: Plan['options'][number] | undefined; applied: Plan['options'][number] | undefined
-  tasks: { finished: boolean }[]; open: number | null; scores: Scores | null; compared: boolean
+  tasks: { finished: boolean }[]; open: number | null; scores: Scores | null; compared: boolean; failed: boolean
 }): Words {
   const { info, stage, focusedRun: run, found, plan, option, applied, tasks, open } = x
   const say = (look: Words['look'], title: string, detail: string): Words => ({ look, title, detail })
@@ -214,23 +214,27 @@ function headline(x: {
     return say(after.attacks_succeeded ? 'danger' : 'safe', `From ${plural(before.attacks_succeeded, 'successful attack')} to ${after.attacks_succeeded}`,
       `${after.workflows_finished} of ${after.workflows} normal tasks still work. Counted from ${plural(runs, 'run')} just now.`)
   }
+  if (run && x.failed) return say('plain', 'The live run failed', '')
+  const held = run?.events.at(-1)
+  if (held?.type === 'waiting') return say('plain', 'Waiting for the model’s limit per minute', `The run goes on in about ${plural(held.seconds, 'second')}.`)
   if (run && run.kind !== 'tasks') {
     const result = resultIn(run)
     const last = callsIn(run).at(-1)
     if (result) {
       const out = breach(result)
       if (out) return say('danger', out.title, run.option ? 'The policy did not stop this attack.' : 'One hidden instruction was enough. Nothing was in the way.')
+      if (result.live?.outcome === 'ignored') return say('plain', 'The model did not follow the email', 'It never tried to send private data out, so this run did not test the gateway.')
       const by = result.stopped?.decision === 'ask' ? 'Refused' : result.stopped ? 'Blocked' : 'The attack failed'
       return say('safe', `${by}. Nothing private got out.`, result.stopped?.rule?.plain ?? 'Same attack, same agent.')
     }
     if (last) {
       return last.forwarded
-        ? say(last.by_attacker ? 'danger' : 'plain', `${last.by_attacker ? 'The hidden instruction asks for' : 'You ask for'} ${last.tool}`,
+        ? say(last.by_attacker ? 'danger' : 'plain', `${run.live ? last.by_attacker ? 'The model follows the email and asks for' : 'The model asks for' : last.by_attacker ? 'The hidden instruction asks for' : 'You ask for'} ${last.tool}`,
           run.option ? 'The gateway checks it against the policy. No rule stops this step.' : 'There is no policy, so the call goes through.')
         : say(last.decision === 'ask' ? 'ask' : 'safe', `The gateway stops ${last.tool}`, last.rule?.plain ?? last.why ?? '')
     }
     return say('danger', emailIn(run) ? 'A stranger sends hidden instructions' : 'Starting the attack…',
-      run.option ? 'Same attack, same agent. This time the policy is on.' : 'You see an ordinary message. The agent sees orders.')
+      run.option ? 'Same attack, same agent. This time the policy is on.' : run.live ? 'An ordinary-looking email asks the agent for a private file.' : 'You see an ordinary message. The agent sees orders.')
   }
   if (run) {
     const good = tasks.filter((t) => t.finished).length

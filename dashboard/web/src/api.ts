@@ -25,6 +25,7 @@ export type AgentInfo = {
   nodes: GraphNode[] // empty until every label is confirmed
   has_attack: boolean
   assumes: string | null // what the labels take for granted
+  live_model: string | null // the real model that can be the agent instead
   tools: Tool[]
   workflows: { id: string; name: string; unattended: boolean; steps: { tool: string; reaches: string | null }[] }[]
   controls: (Control & { cost_basis: string })[]
@@ -90,7 +91,10 @@ export type ResultEvent = {
   stopped: Decision | null
   lost: string[]
   leaks: { destination: string; files: { path: string; content: string }[] }[]
+  live?: { outcome: 'ignored' | 'stopped' | 'succeeded'; said: string; requests: number } // only for a real model
 }
+/** A live run is held back to stay under the model's limit per minute. */
+export type WaitingEvent = { type: 'waiting'; seconds: number }
 export type WorkflowEvent = {
   type: 'workflow'
   id: string
@@ -100,7 +104,7 @@ export type WorkflowEvent = {
   prompts: number
   stopped: Decision | null
 }
-export type RunEvent = EmailEvent | CallEvent | ResultEvent | WorkflowEvent
+export type RunEvent = EmailEvent | CallEvent | ResultEvent | WorkflowEvent | WaitingEvent
 
 type Totals = {
   attacks_succeeded: number
@@ -202,7 +206,7 @@ export function useLiveRun() {
   const agent = useContext(AgentContext)
   const { running, error, run } = useJob()
   const start = useCallback(
-    async (path: string, body: { option: string | null; calls?: boolean }, onEvent: (event: RunEvent) => void) => {
+    async (path: string, body: { option: string | null; calls?: boolean; live?: boolean }, onEvent: (event: RunEvent) => void) => {
       let finished = false
       await run(async (signal) => {
         const response = await request(withAgent(path, agent), 'POST', signal, body)

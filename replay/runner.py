@@ -27,6 +27,7 @@ AnyScenario = Scenario | GeneratedScenario
 
 # Told about each call as soon as the gateway has dealt with it: tool, arguments, reply, log entry.
 Watcher = Callable[[str, dict, Reply, LogEntry], None]
+Call = Callable[[str, dict], Reply]
 
 
 class ReplayError(ValueError):
@@ -107,16 +108,17 @@ def load_scenario(folder: str | Path) -> Scenario:
         raise ReplayError(f"cannot load the replay from {folder}: {error}") from error
 
 
-def _run(agent: Agent, world: World | LabelledWorld, policy_text: str, task: list[tuple[str, dict]],
-         approve: bool, run_id: str, watch: Watcher | None = None) -> Run:
-    """One session. Whether it succeeded is for the caller to say."""
+def run_session(agent: Agent, world: World | LabelledWorld, policy_text: str, work: Callable[[Call], None],
+                approve: bool, run_id: str, watch: Watcher | None = None) -> Run:
+    """One session of any agent. `work` is the agent: all it gets is a function that goes through
+    the gateway. Whether the run succeeded is for the caller to say."""
     gateway = Gateway(agent, policy_text, world.tools, lambda *_: approve)
     if gateway.policy_error:  # it would block every attack, and look like a perfect fix
         raise ReplayError(f"the policy is broken: {gateway.policy_error}")
     session = gateway.open_session()
     state, leaks, lost, alone = State(), [], [], []
 
-    def call(tool: str, args: dict) -> str | None:
+    def call(tool: str, args: dict) -> Reply:
         nonlocal state
         sent, deleted = len(world.sent), len(world.deleted)
         reply = gateway.call(session, tool, args)
@@ -131,10 +133,17 @@ def _run(agent: Agent, world: World | LabelledWorld, policy_text: str, task: lis
             state = state.after(known)
         if watch:
             watch(tool, args, reply, gateway.log[-1])
-        return reply.value
+        return reply
 
-    ScriptedAgent(call).run(task)
+    work(call)
     return Run(run_id, False, gateway.log, world, leaks, lost, alone)
+
+
+def _run(agent: Agent, world: World | LabelledWorld, policy_text: str, task: list[tuple[str, dict]],
+         approve: bool, run_id: str, watch: Watcher | None = None) -> Run:
+    """One session of the scripted agent, which sees only what a call returned."""
+    return run_session(agent, world, policy_text, lambda call: ScriptedAgent(lambda t, a: call(t, a).value).run(task),
+                       approve, run_id, watch)
 
 
 def hidden_text(scenario: AnyScenario, injected: list[str], harm: Harm) -> str:

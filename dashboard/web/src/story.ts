@@ -3,7 +3,7 @@ import type { Analysis, CallEvent, EmailEvent, Option, Path, ResultEvent, RunEve
 import type { Guard, Scene } from './Graph'
 
 export type RunKind = 'attack' | 'replay' | 'tasks'
-export type Run = { id: number; kind: RunKind; option: string | null; events: RunEvent[]; done: boolean }
+export type Run = { id: number; kind: RunKind; option: string | null; live: boolean; events: RunEvent[]; done: boolean }
 export type Logged = { key: string; at: Date; run: Run; title: string; call: CallEvent }
 export type Stage = 'attack' | 'paths' | 'fix' | 'apply' | 'replay' | 'tasks' | 'score'
 

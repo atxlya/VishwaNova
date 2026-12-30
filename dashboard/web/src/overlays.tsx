@@ -75,7 +75,7 @@ const Marks = ({ filled, total }: { filled: number; total: number }) => (
   </span>
 )
 
-export function Scorecard({ scores, info, close }: { scores: Scores; info: AgentInfo; close: () => void }) {
+export function Scorecard({ scores, info, live, close }: { scores: Scores; info: AgentInfo; live: boolean; close: () => void }) {
   const { before, after } = scores
   const closed = after.attacks_succeeded === 0
   const kept = after.workflows_finished === after.workflows
@@ -112,7 +112,8 @@ export function Scorecard({ scores, info, close }: { scores: Scores; info: Agent
         <Alone lines={after.alone} />
         <p className="note">{info.imported ? 'Generated simulation' : 'Worked example'}. Counted from {plural(scores.runs, 'run')} just
         now, using a scripted agent and simulated tools.{scores.generated
-        && ' The simulated tools do what the confirmed labels say, so this tests the policy and not the labels.'}</p>
+        && ' The simulated tools do what the confirmed labels say, so this tests the policy and not the labels.'}
+        {live && ' The live model takes no part in this count.'}</p>
       </div>
     </Overlay>
   )

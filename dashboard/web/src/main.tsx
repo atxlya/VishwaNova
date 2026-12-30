@@ -10,8 +10,8 @@ const NEW = ' new'  // not a possible agent id
 
 type Go = (agent: string | null, setup?: boolean, note?: string | null) => void
 
-function Demo({ note, setup, bar, go, imported }: {
-  note: string | null; setup: boolean; bar: (middle: ReactNode, info: AgentInfo | null) => ReactNode; go: Go; imported: (r: ImportResult) => void
+function Demo({ note, setup, live, bar, go, imported }: {
+  note: string | null; setup: boolean; live: boolean; bar: (middle: ReactNode, info: AgentInfo | null) => ReactNode; go: Go; imported: (r: ImportResult) => void
 }) {
   const loaded = useAnswer<AgentInfo>('/api/agent', 'GET')
   const { ask } = loaded
@@ -25,7 +25,7 @@ function Demo({ note, setup, bar, go, imported }: {
   if (info.imported && (setup || waiting || latest)) {
     return <SetupView info={info} note={note} imported={imported} changed={setLatest} bar={(middle) => bar(middle, info)} open={() => go(agent)} />
   }
-  return <ControlRoom key={visit} info={info} bar={(status) => bar(status, info)}
+  return <ControlRoom key={visit} info={info} live={live} bar={(status) => bar(status, info)}
     setup={() => go(agent, true)} reset={() => setVisit((v) => v + 1)} />
 }
 
@@ -35,6 +35,7 @@ function App() {
   const [agent, setAgent] = useState<string | null>(query.has('import') ? NEW : query.get('agent'))
   const [setup, setSetup] = useState(query.has('setup'))
   const [note, setNote] = useState<string | null>(null)
+  const [live, setLive] = useState(false)  // a real model as the agent, only ever by choice
   const agents = useAnswer<Agents>('/api/agents', 'GET')
   const { ask } = agents
   useEffect(() => void ask(), [ask])
@@ -43,6 +44,7 @@ function App() {
     setAgent(next)
     setSetup(toSetup)
     setNote(message)
+    setLive(false)
     setVisit((v) => v + 1)
     const where = new URLSearchParams(next === NEW ? { import: '' } : { ...(next && { agent: next }), ...(toSetup && { setup: '' }) })
     history.replaceState(null, '', where.size ? `?${where}` : location.pathname)
@@ -66,11 +68,18 @@ function App() {
       </label>
       {middle}
       <div className="bar-end">
-        {agent !== NEW && <p className="honest"><b>Scripted agent, simulated tools</b>
+        {info?.live_model && <div className="switch" role="group" aria-label="Agent used in the runs">
+          {[false, true].map((on) => <button key={`${on}`} aria-pressed={live === on} onClick={() => {
+            if (live === on) return
+            setLive(on)
+            setVisit((v) => v + 1)  // the two are never mixed on one screen
+          }}>{on ? 'Live' : 'Scripted'}</button>)}
+        </div>}
+        {agent !== NEW && <p className="honest"><b>{live && info?.live_model ? <span translate="no">{info.live_model}</span> : 'Scripted agent'}, simulated tools</b>
           <span>{info?.imported ? 'Generated simulation' : 'Worked example'}</span></p>}
         {info?.imported && !setup && info.nodes.length > 0 && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
         {agent === NEW ? <button className="quiet" onClick={() => go(null)}>Cancel</button>
-          : !setup && !!info?.nodes.length && <button className="quiet" onClick={() => go(agent)}>Reset</button>}
+          : !setup && !!info?.nodes.length && <button className="quiet" onClick={() => setVisit((v) => v + 1)}>Reset</button>}
       </div>
     </header>
   )
@@ -78,7 +87,7 @@ function App() {
     <div className="app" key={visit}>
       {agent === NEW
         ? <ImportView bar={bar(null, null)} labelsBy={agents.data?.labels_by ?? ''} done={imported} />
-        : <AgentContext value={agent}><Demo note={note} setup={setup} bar={bar} go={go} imported={imported} /></AgentContext>}
+        : <AgentContext value={agent}><Demo note={note} setup={setup} live={live} bar={bar} go={go} imported={imported} /></AgentContext>}
     </div>
   )
 }

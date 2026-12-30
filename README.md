@@ -11,6 +11,16 @@ that the agent's normal tasks can still run. The design is in [docs/ChainSentry.
     .venv/bin/python -m replay examples/office_assistant      # before-and-after replay
     .venv/bin/pytest
 
+To run a real model as the agent, put `GEMINI_API_KEY` in `.env`, set your limits in
+`live/settings.yaml`, and then:
+
+    .venv/bin/python -m live trial      # one attack and one task, with an estimate for the rest
+    .venv/bin/python -m live run --go   # all measured runs; run it again to go on after a daily limit
+    .venv/bin/python -m live report     # the counts, from the saved runs, offline
+
+The dashboard has a Scripted / Live switch. Live uses the same key and limits. The free tier may use
+what is sent to improve Google's products, so only the made-up example can be run live.
+
 ## What we claim
 
 On the worked example, the chosen policy blocks every attack path we modelled and every listed task

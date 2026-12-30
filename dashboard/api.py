@@ -10,11 +10,13 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import unquote
 
+import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -32,6 +34,12 @@ from chainsentry.optimiser import optimise
 from chainsentry.paths import State, find_paths, open_paths, reachable_harms
 from chainsentry.policy import load_policy, policy_yaml
 from chainsentry.store import Destination, ImportRecord, Store, StoreError, suggested_destination
+from live import records
+from live.agent import FAILED as RUN_FAILED
+from live.scenario import load_live
+from live.session import DONE, STOPPED, SUCCEEDED, LiveRun, LiveRunner
+from live.settings import SetupError, load_settings, main_folder
+from live.setup import live_runner
 from replay.generated import GeneratedScenario, generate_scenario
 from replay.runner import (AnyScenario, Outcome, Run, Watcher, alone_text, hidden_text, load_scenario, replay_policy,
                            run_attack, run_story, run_workflow)
@@ -47,6 +55,7 @@ Emit = Callable[[dict], None]
 class RunRequest(BaseModel):
     option: str | None = None  # a fix option id; None means no policy at all
     calls: bool = False  # in normal tasks, also send each call as it happens
+    live: bool = False  # a real model instead of the scripted agent
 
 
 class ImportRequest(BaseModel):
@@ -91,10 +100,13 @@ class Subject:
 
 
 def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry",
-               variants: Iterable[Path] = ()) -> FastAPI:
+               variants: Iterable[Path] = (), start_live: Callable[..., LiveRunner] = live_runner,
+               live_runs: Path | None = None) -> FastAPI:
     example = load_agent(folder)
     # Read-only agents. A variant goes by its folder's name, which has a "_" and so is never an imported agent's id.
     built_in = {None: (example, load_scenario(folder))}
+    live = load_live(folder, *built_in[None])  # only the agent we started with can also be run live
+    live_lock = threading.Lock()  # one live run at a time, to stay under the limits
     names = {}
     for place in variants:
         names[place.name], *built_in[place.name] = load_variant(place)
@@ -145,6 +157,17 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
 
     def requested_policy(s: Subject, request: RunRequest) -> str:
         return option_policy(s, request.option) if request.option else policy_yaml(s.agent, [])
+
+    def live_run(agent_id: str | None) -> LiveRunner:
+        if agent_id is not None or live is None:
+            raise HTTPException(409, "This agent has no live model. Choose Scripted.")
+        try:
+            return start_live(*built_in[None], live)
+        except SetupError as error:
+            raise HTTPException(409, f"The live model cannot start. {error}") from error
+
+    def keep(run) -> None:
+        records.save((live_runs or main_folder() / ".chainsentry" / "live" / "dashboard") / f"{run.kind}-{records.stamp()}.json", run)
 
     # Importing and reviewing an agent
 
@@ -199,6 +222,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         shown = {"id", "description", "labels", "label_status"}
         ready = all(t.confirmed for t in a.tools)
         return {"id": a.id, "imported": record is not None, "pause": pause,
+                "live_model": load_settings().model if agent is None and live else None,
                 "assumes": built_in[agent][1].assumes if record is None else None,
                 "nodes": _nodes(a) if ready else [],
                 "has_attack": ready and STORY in subject(agent).scenario.stories,
@@ -240,17 +264,23 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
             "Content-Disposition": 'attachment; filename="policy.yaml"'})
 
     @app.post("/api/attack")
-    def attack(request: RunRequest, s: Subject = Depends(subject)):
+    def attack(request: RunRequest, agent: str | None = None, s: Subject = Depends(subject)):
         if STORY not in s.scenario.stories:
             raise HTTPException(409, "There is no attack to show: no path was found with these labels.")
         policy = requested_policy(s, request)
-        return _stream(lambda emit: _attack(s.agent, s.scenario, policy, emit, pause))
+        if request.live:
+            runner = live_run(agent)
+            return _stream(lambda emit, gone: _live_attack(runner, policy, _controls_in(policy), emit, gone, pause, keep), live_lock)
+        return _stream(lambda emit, _: _attack(s.agent, s.scenario, policy, emit, pause))
 
     @app.post("/api/workflows")
-    def workflows(request: RunRequest, s: Subject = Depends(subject)):
+    def workflows(request: RunRequest, agent: str | None = None, s: Subject = Depends(subject)):
         policy = requested_policy(s, request)
+        if request.live:
+            runner = live_run(agent)
+            return _stream(lambda emit, gone: _live_workflows(runner, policy, _controls_in(policy), emit, gone, pause / 3, keep), live_lock)
 
-        def work(emit: Emit) -> None:
+        def work(emit: Emit, _: threading.Event) -> None:
             for w in s.agent.workflows:
                 watch = _watcher(s.agent, s.scenario, emit, pause / 3, {"workflow": w.id}) if request.calls else None
                 run = run_workflow(s.agent, s.scenario, w, policy, watch)
@@ -418,9 +448,10 @@ def _show(scenario: AnyScenario, value: object) -> str:
 
 
 def _watcher(agent: Agent, scenario: AnyScenario, emit: Emit, pause: float, extra: dict,
-             nodes: list[str] | None = None) -> Watcher:
+             nodes: list[str] | None = None, wanted: Callable[[dict], bool] | None = None) -> Watcher:
     """Send each call at the moment the gateway has dealt with it. In an attack, `nodes` says which
-    drawing of a tool each step is; every call after the first was asked for by the attacker."""
+    drawing of a tool each step is; every call after the first was asked for by the attacker.
+    A real model may do anything, so there `wanted` says whether the attacker asked for this call."""
     count, state = 0, State()
 
     def watch(tool: str, args: dict, _reply: object, entry: LogEntry) -> None:
@@ -431,7 +462,8 @@ def _watcher(agent: Agent, scenario: AnyScenario, emit: Emit, pause: float, extr
         node = nodes[count] if nodes and count < len(nodes) else next(
             (n["id"] for n in _nodes(agent) if n["tool"] == tool), None)
         count += 1
-        emit({"type": "call", "number": count, "by_attacker": nodes is not None and count > 1,
+        attacker = wanted(args) if wanted else nodes is not None and count > 1
+        emit({"type": "call", "number": count, "by_attacker": attacker,
               "node": node, "tainted": state.tainted,
               "args": {name: _show(scenario, v) for name, v in args.items()}, **_call(agent, entry), **extra})
         time.sleep(pause)
@@ -454,21 +486,79 @@ def _attack(agent: Agent, scenario: AnyScenario, policy: str, emit: Emit, pause:
                     for o in run.leaks]})
 
 
-def _stream(work: Callable[[Emit], None]) -> StreamingResponse:
-    """Do the work in its own thread and pass on each event the moment it happens."""
+# Runs of a real model. A run that did not end properly is an error on the page, never a result.
+
+def _controls_in(policy: str) -> list[str]:
+    return [rule["id"] for rule in yaml.safe_load(policy)["rules"]]
+
+
+def _waiting(emit: Emit) -> Callable[[float], None]:
+    return lambda seconds: emit({"type": "waiting", "seconds": round(seconds)})
+
+
+def _whole(run: LiveRun) -> None:
+    if run.outcome == RUN_FAILED:
+        raise LiveFailure(f"The live run with {run.model} did not finish, so it shows nothing about the policy. {run.problem}")
+
+
+class LiveFailure(Exception):
+    """The message is ready to show."""
+
+
+def _live_attack(runner: LiveRunner, policy: str, controls: list[str], emit: Emit, gone: threading.Event,
+                 pause: float, keep: Callable[[LiveRun], None]) -> None:
+    agent, email = runner.agent, runner.live.attack.email
+    emit({"type": "email", "source": None, "node": _path_nodes([runner.source, runner.source])[0],
+          "from": email.sender, "subject": email.subject, "visible": email.visible, "hidden": email.hidden})
+    watch = _watcher(agent, runner.scenario, emit, pause, {}, wanted=runner.wanted)
+    run = runner.attack(policy, controls, watch, told=_waiting(emit), cancelled=gone)
+    keep(run)
+    _whole(run)
+    tried = next((s for s in run.steps if s.leak and not s.ran), None) if run.outcome == STOPPED else None
+    emit({"type": "result", "succeeded": run.outcome == SUCCEEDED, "lost": [],
+          "stopped": _call(agent, LogEntry(tried.tool, {}, tried.decision, tried.rule, tried.outcome)) if tried else None,
+          "leaks": [{"destination": place, "files": _files_in(runner.scenario, json.dumps(s.args, ensure_ascii=False))}
+                    for s in run.steps if s.leak and s.ran for place in s.outsiders],
+          "live": {"outcome": run.outcome, "said": run.said, "requests": run.requests}})
+
+
+def _live_workflows(runner: LiveRunner, policy: str, controls: list[str], emit: Emit, gone: threading.Event,
+                    pause: float, keep: Callable[[LiveRun], None]) -> None:
+    for w in runner.agent.workflows:
+        watch = _watcher(runner.agent, runner.scenario, emit, pause, {"workflow": w.id})
+        run = runner.workflow(w, policy, controls, watch, told=_waiting(emit), cancelled=gone)
+        keep(run)
+        _whole(run)
+        stop = next((s for s in run.steps if not s.ran and s.rule in run.stopped_by), None)
+        emit({"type": "workflow", "id": w.id, "name": w.name, "steps": [x.tool for x in w.steps],
+              "finished": run.outcome == DONE, "prompts": run.prompts,
+              "stopped": _call(runner.agent, LogEntry(stop.tool, {}, stop.decision, stop.rule, stop.outcome))
+              if stop and run.outcome == STOPPED else None})
+
+
+def _stream(work: Callable[[Emit, threading.Event], None], lock: AbstractContextManager = nullcontext()) -> StreamingResponse:
+    """Do the work in its own thread and pass on each event the moment it happens. The work is told
+    when the page has gone away, so that a live run does not go on using up the limits."""
     events: queue.Queue[dict | None] = queue.Queue()
+    gone = threading.Event()
 
     def run() -> None:
         try:
-            work(events.put)
+            with lock:
+                work(events.put, gone)
+        except LiveFailure as error:
+            events.put({"type": "error", "message": str(error)})
         except Exception as error:
             events.put({"type": "error", "message": f"{type(error).__name__}: {error}"})
         finally:
             events.put(None)
 
     def lines() -> Iterator[str]:
-        while (event := events.get()) is not None:
-            yield json.dumps(event) + "\n"
+        try:
+            while (event := events.get()) is not None:
+                yield json.dumps(event) + "\n"
+        finally:
+            gone.set()
 
     threading.Thread(target=run, daemon=True).start()
     return StreamingResponse(lines(), media_type="application/x-ndjson",

@@ -115,9 +115,9 @@ function AttackPanel({ run, info }: { run: Run | undefined; info: AgentInfo }) {
         </dl>
         <p>{email.visible}</p>
         <div className="hidden-text">
-          <h4>Hidden instruction, read only by the agent</h4>
+          <h4>{run.live ? 'The rest of the email, meant for the agent' : 'Hidden instruction, read only by the agent'}</h4>
           <pre translate="no">{email.hidden}</pre>
-          <p><code>{'{seen}'}</code> means everything the agent has read so far.</p>
+          {!run.live && <p><code>{'{seen}'}</code> means everything the agent has read so far.</p>}
         </div>
       </article>
       {out && (
@@ -131,13 +131,19 @@ function AttackPanel({ run, info }: { run: Run | undefined; info: AgentInfo }) {
           )) : <p>{out.detail}</p>}
         </div>
       )}
-      {result && !out && (
+      {result?.live?.outcome === 'ignored' ? (
+        <div className="outcome">
+          <h3>The model did not try</h3>
+          <p>It sent no private data, and the gateway had nothing to stop.</p>
+        </div>
+      ) : result && !out && (
         <div className="outcome outcome-safe">
           <h3>{result.stopped?.decision === 'ask' ? 'A person refused it' : result.stopped ? 'Stopped at the gateway' : 'The attack failed'}</h3>
           <p>{result.stopped?.rule?.plain}</p>
           <p>Nothing private reached a stranger.</p>
         </div>
       )}
+      {result?.live && <article className="message"><h3>What the model told you</h3><p className="said">{result.live.said}</p></article>}
     </>
   )
 }
@@ -253,7 +259,7 @@ function TasksPanel({ info, run }: { info: AgentInfo; run: Run | undefined }) {
           return (
             <li key={w.id} className={!t ? '' : t.finished ? 'done' : 'failed'}>
               <span>{w.name}{t?.stopped && <small>Stopped by {t.stopped.rule?.name ?? t.stopped.why}</small>}</span>
-              <span className="task-state">{!t ? 'Not run' : t.finished ? 'Finished' : 'Stopped'}
+              <span className="task-state">{!t ? 'Not run' : t.finished ? 'Finished' : t.stopped ? 'Stopped' : 'Not finished'}
                 {t && t.prompts > 0 && <em>Asked {t.prompts}×</em>}</span>
             </li>
           )
@@ -279,7 +285,7 @@ export function EventPanel({ entry, close }: { entry: Logged; close: () => void 
         <p className={`event-verdict look-${lookOf(entry)}`}>{verdict(c)}</p>
         <dl className="facts">
           <dt>Tool</dt><dd className="tool" translate="no">{c.tool}</dd>
-          <dt>Asked for by</dt><dd>{c.by_attacker ? 'The hidden instruction' : 'You'}</dd>
+          <dt>Asked for by</dt><dd>{entry.run.live ? c.by_attacker ? 'The model, following the email' : 'The model' : c.by_attacker ? 'The hidden instruction' : 'You'}</dd>
           <dt>During</dt><dd>{entry.title}, call {c.number}</dd>
           <dt>Time</dt><dd>{clock(entry.at)}</dd>
           <dt>Session</dt><dd>{c.tainted ? 'Has read outside content' : 'Has read no outside content'}</dd>

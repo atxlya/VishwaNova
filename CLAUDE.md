@@ -11,6 +11,8 @@ numbers: `docs/worked_example.py`.
     .venv/bin/python -m replay examples/office_assistant             # before-and-after replay
     .venv/bin/python -m dashboard                                    # demo page, works offline
     .venv/bin/python -m chainsentry .chainsentry/<agent>             # run on an imported agent
+    .venv/bin/python -m live trial                                   # a real Gemini run (needs a key)
+    .venv/bin/python -m live report                                  # count the saved real runs, offline
     .venv/bin/pytest                                                 # test
     cd dashboard/web && npm install && npm run build                 # after editing the page
 
@@ -38,12 +40,19 @@ numbers: `docs/worked_example.py`.
   `generated.py` builds the fake tools of an imported agent from its labels, so its scorecard
   tests the policy and not the labels. Harm counts as an attack only if the session had already
   read outside content, as in `paths.py`. Earlier harm is reported apart (`Outcome.alone`).
+- `live/`: a real model as the agent, with the same fake tools, gateway and policy. `settings.yaml`
+  is the only place that names the model and its limits. `model.py` is the interface, and `gemini.py`
+  the only file that knows Google's SDK. `session.py` decides what came of a run from the calls made,
+  never from what the model says. A failed or unfinished run is never counted as blocked. The key is
+  read from `.env` in the main checkout. `live_runs/` holds the raw runs; never edit them by hand.
+  Tests use a faked model and must never send a real request.
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
   `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node
   or network. Neither may name a tool or a control, or hold a result.
 - `examples/office_assistant/`: the agent as data. Risk scores and costs there are hand-set.
   `trusted_lists.yaml` is set by a person and never filled from tool results.
-  `replay.yaml` is the made-up world and the attacker's calls.
+  `replay.yaml` is the made-up world and the attacker's calls. `live.yaml` is the prompt, the tool
+  descriptions, the requests and every email wording tried for the real model.
 - `examples/office_assistant_private_inbox/`: the same agent, with the inbox also labelled private.
   `variant.yaml` holds only the differences and `replay/variant.py` applies them. No fix keeps
   every workflow there, and the page must say so.

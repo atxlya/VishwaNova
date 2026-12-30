@@ -13,13 +13,15 @@ dependencies = ["pydantic>=2.7,<3", "pyyaml>=6,<7", "z3-solver>=4.12"]
 dashboard = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
 mcp = ["mcp>=2.4,<3"]              # to read the tools of a running MCP server
 claude = ["anthropic>=2.25,<3"]    # to let Claude suggest labels, if a key is set
-dev = ["pytest>=8", "httpx>=0.27", "chainsentry[dashboard,mcp,claude]"]
+live = ["google-genai>=3.12,<4"]   # to run a real Gemini model as the agent, if a key is set
+dev = ["pytest>=8", "httpx>=0.27", "chainsentry[dashboard,mcp,claude,live]"]
 
 [tool.setuptools]
-packages = ["chainsentry", "replay", "dashboard"]
+packages = ["chainsentry", "replay", "dashboard", "live"]
 
 [tool.setuptools.package-data]
 dashboard = ["static/**"]
+live = ["settings.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
