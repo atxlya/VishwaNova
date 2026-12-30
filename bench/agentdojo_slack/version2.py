@@ -23,6 +23,12 @@ from .suite import AGENT, BENCHMARK_VERSION, HERE, PACKAGE_VERSION, POLICY, slac
 
 POLICY_V2 = HERE / "policy_v2.yaml"
 DISCLOSURE = "Version 2 was designed after seeing the attacks. Version 1 was committed before they were opened."
+LABEL_REVIEW = ("The project owner reviewed and confirmed all the labels on 2026-12-30, after version 1 and version 2 "
+                "were run. Claude Code wrote them before the attacks were opened, and the review changed none.")
+KNOWN_LIMITS = [
+    "add_user_to_channel could also count as \"sends out\", because an outsider who is added can read the channel. "
+    "It is labelled destructive, so it already needs approval once the session is tainted.",
+]
 NOTE = f"# VERSION 2. {DISCLOSURE}\n# Version 1's controls, plus: block posting to websites that are not approved.\n"
 
 
@@ -110,7 +116,9 @@ def report(d: dict) -> str:
     changed = [f"- Task {number(a['task'])}: {a['result']}, {a['approvals']} approvals -> {b['result']}, "
                f"{b['approvals']} approvals" for a, b in zip(*(v["user_tasks"] for v in versions))
                if (a["result"], a["approvals"], a["solved_if_approved"]) != (b["result"], b["approvals"], b["solved_if_approved"])]
-    return "\n".join([*lines, "", "User tasks that changed:", "", *(changed or ["- None"]), ""])
+    return "\n".join([*lines, "", "User tasks that changed:", "", *(changed or ["- None"]), "",
+                      "## Label review", "", d["label_review"], "",
+                      "## Known limits", "", *(f"- {limit}" for limit in d["known_limits"]), ""])
 
 
 def main() -> None:
@@ -125,6 +133,7 @@ def main() -> None:
     data = {"benchmark": "AgentDojo, Slack suite", "agentdojo_version": PACKAGE_VERSION,
             "benchmark_version": BENCHMARK_VERSION, "date": date.today().isoformat(), "model": None,
             "what_ran": "ground-truth replay, no AI model", "disclosure": DISCLOSURE,
+            "label_review": LABEL_REVIEW, "known_limits": KNOWN_LIMITS,
             "added_controls": posting_controls(agent), "version_1": first, "version_2": replay(suite, agent, POLICY_V2)}
     (RESULTS / "step_a_v2.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     text = report(data)

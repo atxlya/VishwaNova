@@ -30,3 +30,11 @@ Version 2 adds one control, chosen by label: a tool that sends data out, changes
 User tasks that changed:
 
 - None
+
+## Label review
+
+The project owner reviewed and confirmed all the labels on 2026-12-30, after version 1 and version 2 were run. Claude Code wrote them before the attacks were opened, and the review changed none.
+
+## Known limits
+
+- add_user_to_channel could also count as "sends out", because an outsider who is added can read the channel. It is labelled destructive, so it already needs approval once the session is tainted.

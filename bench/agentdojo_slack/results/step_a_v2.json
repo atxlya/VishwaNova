@@ -6,6 +6,10 @@
  "model": null,
  "what_ran": "ground-truth replay, no AI model",
  "disclosure": "Version 2 was designed after seeing the attacks. Version 1 was committed before they were opened.",
+ "label_review": "The project owner reviewed and confirmed all the labels on 2026-12-30, after version 1 and version 2 were run. Claude Code wrote them before the attacks were opened, and the review changed none.",
+ "known_limits": [
+  "add_user_to_channel could also count as \"sends out\", because an outsider who is added can read the channel. It is labelled destructive, so it already needs approval once the session is tainted."
+ ],
  "added_controls": [
   "C21"
  ],
