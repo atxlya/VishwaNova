@@ -349,6 +349,8 @@ summary { cursor: pointer; padding: .3rem 0; } summary:hover { color: var(--acce
 .evidence h2 { font-size: 1.875rem; font-weight: 720; font-stretch: var(--wide); } .evidence h2:focus { outline: none; } .evidence > header p { color: var(--soft); font-size: 1.0625rem; }
 .results { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr) minmax(0, 13fr); grid-template-rows: repeat(5, auto); gap: 0 1.1rem; }
 .result { grid-row: span 5; display: grid; grid-template-rows: subgrid; background: var(--panel); border: 1px solid var(--line); border-radius: var(--large); box-shadow: var(--lift); padding: 1.4rem 1.6rem; }
+/* A result on a row of its own, under the others */
+.result.wide { grid-column: 1 / -1; margin-top: 1.1rem; } .wide .apart, .halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 2.5rem; }
 .result h3 { font-size: 1.375rem; font-weight: 700; font-stretch: 106%; } .result > header p, .asks { color: var(--soft); text-wrap: pretty; }
 .result-top { padding: 1.5rem 0; display: grid; gap: .7rem; align-content: start; } .result-top h4, .tests h4 { font-size: 1.125rem; }
 .figure { font-size: 2.25rem; font-weight: 640; line-height: .95; white-space: nowrap; font-variant-numeric: tabular-nums; } .figure b { font-size: clamp(4.5rem, 13vh, 7.8rem); font-weight: 760; font-stretch: var(--wide); letter-spacing: -.03em; } .figure span { color: var(--soft); }
@@ -433,6 +435,7 @@ textarea { font-family: var(--mono); resize: vertical; }
 }
 @media (max-width: 1000px) {
   .results { grid-template: none; gap: 1.1rem; } .result { grid-row: auto; grid-template-rows: none; } .review, .import { grid-template-columns: minmax(0, 1fr); } .legend { flex-wrap: wrap; gap: .8rem; padding: 1rem; }
+  .result.wide { margin-top: 0; } .wide .apart, .halves { grid-template-columns: minmax(0, 1fr); }
   .room { height: auto; overflow: visible; } .deck { grid-template-columns: minmax(0, 1fr); }
   .stage { order: -1; } .view { flex: none; height: 34rem; overflow-x: auto; } .view-graph { min-width: 46rem; }
   .now { flex-wrap: wrap; height: auto; } .track { display: none; } .left, .right { border: 0; border-top: 1px solid var(--line); }

@@ -14,6 +14,7 @@ numbers: `docs/worked_example.py`.
     .venv/bin/python -m live trial                                   # a real Gemini run (needs a key)
     .venv/bin/python -m live report                                  # count the saved real runs, offline
     .venv/bin/pytest                                                 # test
+    .venv-agentdojo/bin/python -m bench.agentdojo_slack.step_b progress  # AgentDojo with a live model
     cd dashboard/web && npm install && npm run build                 # after editing the page
 
 ## Rules
@@ -47,11 +48,16 @@ numbers: `docs/worked_example.py`.
   read from `.env` in the main checkout. The assumed hijack test (`hijack.yaml`) is a separate test:
   always label it so, and never add its numbers to the real attack's. `live_runs/` holds the raw runs; never edit them by hand.
   Tests use a faked model and must never send a real request.
+- `bench/agentdojo_slack/`: AgentDojo's Slack suite, in its own environment (`requirements.txt`). Step A replays
+  correct steps with no model. Step B (`step_b.py`, `live_run.py`) uses the live model, with everything fixed in
+  `step_b.yaml` before the runs: never change it, the labels or the policies after seeing results. A run that hit the
+  request limit and an attack the model ignored are never counted as stopped by the gateway. Its raw runs in
+  `live_runs/` are never edited by hand.
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
   `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node
   or network. Neither may name a tool or a control, or hold a result.
   `evidence.py` counts the Evidence view from `live_runs/` and `bench/agentdojo_slack/results/`. The
-  worked example there is computed when asked. The three results are never added together.
+  worked example there is computed when asked. The results are never added together.
 - `examples/office_assistant/`: the agent as data. Risk scores and costs there are hand-set.
   `trusted_lists.yaml` is set by a person and never filled from tool results.
   `replay.yaml` is the made-up world and the attacker's calls. `live.yaml` is the prompt, the tool

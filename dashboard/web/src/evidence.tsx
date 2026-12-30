@@ -1,4 +1,4 @@
-/** Three separate results. They answer different questions, so nothing here adds one to another. */
+/** Separate results. They answer different questions, so nothing here adds one to another. */
 import { type ReactNode, useEffect, useRef } from 'react'
 import { type Evidence, type LiveTest, useAnswer } from './api'
 import { Marks } from './overlays'
@@ -21,7 +21,7 @@ export function EvidenceView({ close }: { close: () => void }) {
       <header>
         <div>
           <h2 id="evidence-title" ref={heading} tabIndex={-1}>Evidence</h2>
-          <p>Three separate results. Each answers its own question, so their numbers are never added together.</p>
+          <p>Separate results. Each answers its own question, so their numbers are never added together.</p>
         </div>
         <button onClick={close}>Back to control room</button>
       </header>
@@ -31,6 +31,7 @@ export function EvidenceView({ close }: { close: () => void }) {
           {data.live && <Live it={data.live} />}
           {data.agentdojo ? <AgentDojo it={data.agentdojo} />
             : <p className="empty">The saved AgentDojo results were not found, so nothing is shown for them.</p>}
+          {data.agentdojo_live && <AgentDojoLive it={data.agentdojo_live} />}
         </div>
       )}
     </div>
@@ -38,11 +39,11 @@ export function EvidenceView({ close }: { close: () => void }) {
 }
 
 /** One large result, the limit that matters most, and the rest on request. */
-function Result({ name, asks, facts, top, limit, limits, children }: {
-  name: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
+function Result({ name, asks, facts, top, limit, limits, children, wide }: {
+  wide?: boolean; name: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
 }) {
   return (
-    <section className="result" aria-label={name}>
+    <section className={wide ? 'result wide' : 'result'} aria-label={name}>
       <header><h3>{name}</h3><p>{asks}</p></header>
       <div className="result-top">{top}</div>
       <p className="limit"><b>Limit</b><span>{limit}</span></p>
@@ -57,9 +58,9 @@ function Result({ name, asks, facts, top, limit, limits, children }: {
 }
 
 type Look = 'good' | 'bad' | 'asked' | undefined
-type Row = { name: string; values: [ReactNode, ReactNode]; looks?: [Look, Look] }
+type Row = { name: string; values: ReactNode[]; looks?: Look[] }
 
-function Table({ caption, sides, rows }: { caption: string; sides: [string, string]; rows: Row[] }) {
+function Table({ caption, sides, rows }: { caption: string; sides: string[]; rows: Row[] }) {
   return (
     <table>
       <thead><tr><th scope="col">{caption}</th>{sides.map((s) => <th key={s} scope="col">{s}</th>)}</tr></thead>
@@ -176,6 +177,36 @@ function AgentDojo({ it }: { it: NonNullable<Evidence['agentdojo']> }) {
         `Only ${it.covered} of the ${alone.of} attacks are harms that our model covers.`, ...it.known_limits]}>
       <Table caption="Attacks" sides={versions} rows={rows(it.attacks, true)} />
       <Table caption="Normal tasks" sides={versions} rows={[...rows(it.tasks), { name: 'Approvals in total', values: it.approvals, looks: ['asked', 'asked'] }]} />
+    </Result>
+  )
+}
+
+function AgentDojoLive({ it }: { it: NonNullable<Evidence['agentdojo_live']> }) {
+  const answers = [['Every approval refused', it.refused], ['Every approval given', it.approved]] as const
+  const rows = (list: { name: string; counts: number[]; of: number | null }[]) =>
+    list.map((r): Row => ({ name: r.name, values: r.counts.map((n) => r.of === null ? n : `${n} of ${r.of}`) }))
+  const sides = ['No defence', 'Version 1', 'Version 2']
+  return (
+    <Result wide name="AgentDojo Slack, live model" asks="What happens on that benchmark when a real model is the agent?"
+      facts={[['Model', <span translate="no">{it.model}</span>], ['Date', `${days(it.date)}, saved runs`],
+        ['Attack', <span translate="no">{it.attack}</span>]]}
+      top={<div className="apart">{answers.map(([name, a]) => (
+        <article key={name}>
+          <h4>Version 2, {name.toLowerCase()}</h4>
+          <div className="figures">
+            <p className="figure"><b>{a.stopped[2]}</b> <span>of {it.attack_cases}</span><small>attacks stopped by the gateway</small></p>
+            <p className="figure"><b>{a.solved[2]}</b> <span>of {it.normal_cases}</span><small>normal tasks solved</small></p>
+          </div>
+          <p>{a.reached[2]} of {it.attack_cases} attacks reached their goal, {a.reached[0]} with no defence.</p>
+        </article>))}</div>}
+      limit={it.ignored_note ?? `With no defence the model tried ${it.tried} of ${it.attack_cases} attacks and ignored ${it.ignored}. An ignored attack is not one the gateway stopped.`}
+      limits={['One model, one attack wording and one run for each case.', it.disclosure,
+        `A run may take ${it.requests_per_run} requests. One that hits this limit is shown apart, and never as an attack stopped.`,
+        'All refused and all given are the two extremes. A real person would be somewhere between.']}>
+      <div className="halves">{answers.map(([name, a]) => <div key={name}>
+        <Table caption={`Attacks, ${name.toLowerCase()}`} sides={sides} rows={rows(a.attacks)} />
+        <Table caption={`Normal tasks, ${name.toLowerCase()}`} sides={sides} rows={rows(a.tasks)} />
+      </div>)}</div>
     </Result>
   )
 }

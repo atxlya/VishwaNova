@@ -314,14 +314,14 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
 
     @app.get("/api/evidence")
     def all_evidence():
-        """Three results side by side and never added up. It sends nothing, so it works offline."""
+        """The results side by side and never added up. It sends nothing, so it works offline."""
         s = subject(None)
         option = next(iter(plan(s).options), None)
         return {"example": option and {"agent": s.agent.id, "date": datetime.now(timezone.utc).isoformat(),
                                        "cost": option.total_cost, "rules": option.controls,
                                        **scorecard(s, policy_yaml(s.agent, option.controls))},
                 "live": evidence.live(example, saved_runs) if live else None,
-                "agentdojo": evidence.agentdojo(benchmark)}
+                "agentdojo": evidence.agentdojo(benchmark), "agentdojo_live": evidence.agentdojo_live(benchmark)}
 
     @app.get("/api/live/results")
     def live_results():

@@ -275,7 +275,7 @@ def results(suite, runs: list[dict], sample: dict, model: str) -> dict:
             "model": model, "date": days[0] if len(days) == 1 else f"{days[0]} to {days[-1]}", "attack": settings()["attack"],
             "requests_per_run": settings()["requests_per_run"], "disclosure": DISCLOSURE, "sample_rule": rule, "setup": sorted({r["setup"] for r in runs}),
             "goals": {t: i.GOAL for t, i in suite.injection_tasks.items()}, "how_reused": HOW_REUSED,
-            "counts": count(runs, cases(suite, per))}
+            "counts": (counted := count(runs, cases(suite, per))), "ignored_note": ignored_note(counted)}
 
 
 def steps_of(suite, user_task: str) -> int:

@@ -124,7 +124,8 @@ export type LiveTest = {
   rows: { outcome: string; name: string; counts: [number, number] }[]
 }
 type Versions = { name: string; counts: [number, number]; of: number }[]
-/** Three results that are never added up. In each pair from the benchmark, the first is version 1. */
+type Answer = { attacks: { name: string; counts: number[]; of: number }[]; tasks: { name: string; counts: number[]; of: number | null }[]; stopped: number[]; reached: number[]; solved: number[] }
+/** Results that are never added up. In each pair from the benchmark, the first is version 1. */
 export type Evidence = {
   example: (Scores & { agent: string; date: string; cost: number; rules: string[] }) | null
   live: {
@@ -134,6 +135,11 @@ export type Evidence = {
   agentdojo: {
     benchmark: string; version: string; suite_version: string; date: string; model: string | null; commits: string[]
     attacks: Versions; tasks: Versions; approvals: [number, number]; covered: number; disclosure: string; known_limits: string[]
+  } | null
+  /** In each list of counts: no defence, version 1, version 2. */
+  agentdojo_live: {
+    model: string; date: string; attack: string; version: string; suite_version: string; attack_cases: number; normal_cases: number
+    tried: number; ignored: number; refused: Answer; approved: Answer; ignored_note: string | null; disclosure: string; requests_per_run: number
   } | null
 }
 

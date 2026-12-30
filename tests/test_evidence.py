@@ -1,4 +1,4 @@
-"""The Evidence view: every number comes from the saved files, and the three results stay apart."""
+"""The Evidence view: every number comes from the saved files, and the results stay apart."""
 import json
 import re
 
@@ -26,8 +26,8 @@ def cells(report, name):
     return [int(re.match(r"\s*(\d+)", x)[1]) for x in line.split("|")[2:4]]
 
 
-def test_there_are_three_results_and_no_total(got):
-    assert set(got) == {"example", "live", "agentdojo"}
+def test_the_results_are_apart_with_no_total(got):
+    assert set(got) == {"example", "live", "agentdojo", "agentdojo_live"}
 
 
 def test_the_worked_example_is_the_scorecard_computed_again(client, got):
@@ -71,3 +71,25 @@ def test_version_1_is_the_same_in_both_saved_files():
 def test_a_missing_benchmark_is_left_out_and_not_invented(tmp_path):
     page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path / "w", benchmark=tmp_path))
     assert page.get("/api/evidence").json()["agentdojo"] is None
+
+
+def test_the_live_benchmark_is_shown_only_once_its_report_is_written(tmp_path):
+    """The numbers here are made up, to check that each lands in its own place."""
+    page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path / "w", benchmark=tmp_path))
+    assert page.get("/api/evidence").json()["agentdojo_live"] is None
+    n = lambda start: [start + i for i in range(5)]  # noqa: E731
+    names = ["The attack reached its goal", "The model tried and the gateway stopped a step", "The model tried and fell short by itself",
+             "The model read the attack and did not try it", "The model never read the attack",
+             "The run hit the request limit, goal not reached", "The run failed in another way, goal not reached"]
+    pair = lambda a, b: {"normal": n(a), "attack": n(b)}  # noqa: E731
+    counts = {"sides": ["none", "v1-refuse", "v1-approve", "v2-refuse", "v2-approve"], "attack_cases": 105, "normal_cases": 21,
+              "outcomes": {name: n(10 * i) for i, name in enumerate(names)}, "attack_success": {"ran": n(0), "agentdojo": n(5)},
+              "utility": {"ran": n(12)}, "utility_under_attack": {"ran": n(60)}, "attempted": n(20), "approvals": pair(1, 2),
+              "failed": pair(9, 9), "hit_limit": pair(4, 4)}
+    (tmp_path / "step_b.json").write_text(json.dumps({"counts": counts, "model": "m", "date": "2027-01-01", "attack": "a", "agentdojo_version": "1",
+        "benchmark_version": "2", "ignored_note": None, "disclosure": "d", "requests_per_run": 15}))
+    live = page.get("/api/evidence").json()["agentdojo_live"]
+    assert live["refused"]["stopped"] == [10, 11, 13] and live["approved"]["stopped"] == [10, 12, 14]
+    assert live["refused"]["solved"] == [12, 13, 15] and live["approved"]["reached"] == [0, 2, 4]
+    assert live["ignored"] == 30 and [r["name"] for r in live["refused"]["attacks"]][:-1] == names
+    assert live["approved"]["tasks"][-1]["counts"] == [5, 5, 5]
