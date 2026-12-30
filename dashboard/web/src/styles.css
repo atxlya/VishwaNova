@@ -180,6 +180,7 @@ summary { cursor: pointer; padding: var(--space-1) 0; } summary:hover { color: v
 .now-words { min-width: 0; }
 .now h2 { font-size: var(--type-5); font-weight: var(--bold); letter-spacing: var(--tight); line-height: 1.12; overflow-wrap: anywhere; }
 .now p { color: var(--soft); font-size: var(--type-3); margin-top: var(--space-1); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.now:has(.bad) { height: auto; min-height: 7.7rem; } .now p:has(.bad) { display: block; overflow-wrap: anywhere; }  /* a failure is never cut short */
 .now-danger h2 { color: var(--danger); } .now-safe h2 { color: var(--safe); } .now-ask h2 { color: var(--ask); }
 .now-do { display: flex; gap: var(--space-2); flex: none; }
 .now-do button { min-height: 3.1rem; font-size: var(--type-3); }
@@ -424,7 +425,7 @@ textarea { font-family: var(--mono); resize: vertical; }
   .pair { grid-template-columns: 1fr; } .timeline > header { border: 0; }
 }
 @media (max-width: 600px) {
-  .status { white-space: normal; } .bar-end { margin-left: 0; flex-wrap: wrap; } .now-do { flex-wrap: wrap; }
+  .status { white-space: normal; } .bar-end { margin-left: 0; flex-wrap: wrap; } .now-do { flex: 0 1 auto; flex-wrap: wrap; }
   .now, .work, .over { padding-inline: var(--space-4); }
   .evidence { padding: var(--space-4); } .result { padding: var(--space-4); } .figures { flex-wrap: wrap; gap: var(--space-4); }
   .tests, .result-body .tests { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); } .tests article + article::before { content: none; }
