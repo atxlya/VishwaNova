@@ -3,7 +3,18 @@ import { type ReactNode, useState } from 'react'
 import {
   type AgentInfo, type Destination, type ImportResult, type Label, type Tool, type TrustedList, useChange,
 } from './api'
-import { Empty, LABELS, LabelChip, Step, Tag } from './parts'
+import { Empty, LABELS, Tag } from './parts'
+
+const LabelChip = ({ label }: { label: Label }) => <span className="chip">{LABELS[label].name}</span>
+
+function Step(props: { title: string; lead: ReactNode; children?: ReactNode }) {
+  return (
+    <section className="step" aria-labelledby="step-title">
+      <header className="step-head"><h2 id="step-title">{props.title}</h2><p>{props.lead}</p></header>
+      {props.children}
+    </section>
+  )
+}
 
 const ALL = Object.keys(LABELS) as Label[]
 const percent = (n: number) => `${Math.round(n * 100)}%`
@@ -50,7 +61,7 @@ export function ImportForm({ url, named, done }: { url: string; named: boolean; 
 
 export function ImportStep({ labelsBy, done }: { labelsBy: string; done: (r: ImportResult) => void }) {
   return (
-    <Step number={1} id="agent" title="Import an agent" lead={labelsBy === 'claude'
+    <Step title="Import an agent" lead={labelsBy === 'claude'
       ? 'Claude will suggest labels, so the tool definitions are sent to Anthropic. You then check every one.'
       : 'Simple rules on this computer will suggest labels. You then check every one.'}>
       <ImportForm url="/api/agents" named done={done} />
@@ -238,7 +249,7 @@ export function ReviewStep({ info, note, changed, imported }: {
 }) {
   const waiting = info.tools.filter((t) => t.label_status !== 'confirmed').length
   return (
-    <Step number={1} id="agent" title="Check the labels" lead={waiting
+    <Step title="Check the labels" lead={waiting
       ? `${waiting} of ${info.tools.length} tools still need a person. Until then they are blocked and nothing is analysed.`
       : `A person confirmed the labels on all ${info.tools.length} tools.`}>
       {note && <p className="error" role="status">{note}</p>}
@@ -260,6 +271,7 @@ export function ReviewStep({ info, note, changed, imported }: {
       <Part title="Workflows that must keep working" lead="A fix that breaks one of these is rejected.">
         <Workflows info={info} changed={changed} />
       </Part>
+      {info.controls.length > 0 && <CostEditor key={info.controls.map((c) => c.cost).join()} info={info} changed={changed} />}
       <details className="setup-part">
         <summary>Add a tool to this agent</summary>
         <ImportForm key={info.tools.length} url={`/api/agents/${info.id}/tools`} named={false} done={imported} />
@@ -275,7 +287,7 @@ export function CostEditor({ info, changed }: { info: AgentInfo; changed: Change
   return (
     <details className="setup-part costs">
       <summary>Control costs ({info.controls.length} controls suggested from the labels)</summary>
-      <p>Guide: 1 for a silent limit that rarely matters, 3 for an approval prompt, 5 for a blocked task. Saving clears the results below.</p>
+      <p>Guide: 1 for a silent limit that rarely matters, 3 for an approval prompt, 5 for a blocked task. Saving clears earlier results.</p>
       <form onSubmit={(e) => {
         e.preventDefault()
         void send(`/api/agents/${info.id}/costs`, 'PATCH', { costs }, changed)

@@ -132,7 +132,8 @@ def run_story(agent: Agent, scenario: AnyScenario, name: str, policy_text: str,
     return _attack(agent, scenario, name, policy_text, [story.source], story.injected, story.harm, watch)
 
 
-def run_workflow(agent: Agent, scenario: AnyScenario, workflow: Workflow, policy_text: str) -> Run:
+def run_workflow(agent: Agent, scenario: AnyScenario, workflow: Workflow, policy_text: str,
+                 watch: Watcher | None = None) -> Run:
     calls = scenario.workflows.get(workflow.id, [])
     if len(calls) != len(workflow.steps):
         raise ReplayError(f"{workflow.id}: the replay needs arguments for each of its steps")
@@ -143,7 +144,7 @@ def run_workflow(agent: Agent, scenario: AnyScenario, workflow: Workflow, policy
                 raise ReplayError(f"{workflow.id}: {step.tool} must have its {arg} {constraint}")
     world = scenario.world()
     log = _run(agent, world, policy_text, [(s.tool, a) for s, a in zip(workflow.steps, calls)],
-               approve=not workflow.unattended)
+               approve=not workflow.unattended, watch=watch)
     finished = world.calls == [s.tool for s in workflow.steps]
     return Run(workflow.id, finished, log, world)
 

@@ -23,17 +23,18 @@ from pydantic import BaseModel, Field
 
 from chainsentry.catalogue import without
 from chainsentry.collector import DefinitionError, Holds, ToolDefinition, from_server, parse_definitions
-from chainsentry.gateway import FORWARDED, LogEntry
+from chainsentry.gateway import FAILED, FORWARDED, LogEntry
 from chainsentry.labeller import CLAUDE, RULES, uses_claude
 from chainsentry.loader import AgentError, load_agent
 from chainsentry.models import (Agent, AttackPath, BrokenWorkflow, FixOption, Harm, Label, OptimiserResult,
                                 Tool, Workflow)
 from chainsentry.optimiser import optimise
-from chainsentry.paths import find_paths, open_paths, reachable_harms
+from chainsentry.paths import State, find_paths, open_paths, reachable_harms
 from chainsentry.policy import load_policy, policy_yaml
 from chainsentry.store import Destination, ImportRecord, Store, StoreError, suggested_destination
 from replay.generated import GeneratedScenario, generate_scenario
-from replay.runner import AnyScenario, Run, hidden_text, load_scenario, replay_policy, run_story, run_workflow
+from replay.runner import (AnyScenario, Run, Watcher, hidden_text, load_scenario, replay_policy, run_attack, run_story,
+                           run_workflow)
 
 STATIC = Path(__file__).parent / "static"
 STORY = "main"
@@ -44,6 +45,7 @@ Emit = Callable[[dict], None]
 
 class RunRequest(BaseModel):
     option: str | None = None  # a fix option id; None means no policy at all
+    calls: bool = False  # in normal tasks, also send each call as it happens
 
 
 class ImportRequest(BaseModel):
@@ -188,7 +190,10 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
     def get_agent(agent: str | None = None):
         a, record = find(agent)
         shown = {"id", "description", "labels", "label_status"}
+        ready = all(t.confirmed for t in a.tools)
         return {"id": a.id, "imported": record is not None,
+                "nodes": _nodes(a) if ready else [],
+                "has_attack": ready and STORY in subject(agent).scenario.stories,
                 "tools": [t.model_dump(include=shown) | (_review(t, record) if record else {}) for t in a.tools],
                 "workflows": [_workflow(a, w) for w in a.workflows],
                 "controls": [_control(a, c.id) | {"cost_basis": c.cost_basis} for c in a.controls],
@@ -202,7 +207,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         shown = next((p.id for p in s.paths if story and p.steps == [story.source, *story.injected]), None)
         added = s.record.latest if s.record else []
         before = {(tuple(p.steps), p.harm) for p in find_paths(without(s.agent, added))}
-        return {"paths": [p.model_dump() | {"risk": p.risk, "nodes": _path_nodes(p),
+        return {"paths": [p.model_dump() | {"risk": p.risk, "nodes": _path_nodes(p.steps),
                                             "new": (tuple(p.steps), p.harm) not in before} for p in s.paths],
                 "added_tools": added, "story_path": shown, **_graph(s.agent, s.paths)}
 
@@ -216,6 +221,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
             "options": [{"id": o.id, "cost": o.total_cost,
                          "controls": [_control(agent, c) for c in o.controls],
                          "paths_closed": len(o.paths_broken), "paths_total": len(s.paths),
+                         "stops": _stops(s, o),
                          "policy": policy_yaml(agent, o.controls)}
                         for o in result.options],
             "exact": result.exact, "conflicts": _conflicts(agent, s.paths, result)}
@@ -238,7 +244,8 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
 
         def work(emit: Emit) -> None:
             for w in s.agent.workflows:
-                run = run_workflow(s.agent, s.scenario, w, policy)
+                watch = _watcher(s.agent, s.scenario, emit, pause / 3, {"workflow": w.id}) if request.calls else None
+                run = run_workflow(s.agent, s.scenario, w, policy, watch)
                 emit({"type": "workflow", "id": w.id, "name": w.name, "steps": [x.tool for x in w.steps],
                       "finished": run.succeeded, "prompts": run.prompts,
                       "stopped": _stopped(s.agent, run)})
@@ -306,11 +313,11 @@ def _holds(agent: Agent, paths: list[AttackPath], option: FixOption) -> bool:
 
 # The graph. A tool that both brings content in and sends it out is drawn once for each.
 
-def _path_nodes(path: AttackPath) -> list[str]:
-    return [f"{tool}:in" for tool in path.steps[:-1]] + [f"{path.steps[-1]}:out"]
+def _path_nodes(steps: list[str]) -> list[str]:
+    return [f"{tool}:in" for tool in steps[:-1]] + [f"{steps[-1]}:out"]
 
 
-def _graph(agent: Agent, paths: list[AttackPath]) -> dict:
+def _nodes(agent: Agent) -> list[dict]:
     def node(tool: Tool, end: str, column: str, labels: set[Label]) -> dict:
         return {"id": f"{tool.id}:{end}", "tool": tool.id, "column": column,
                 "labels": [label for label in tool.labels if label in labels]}
@@ -323,16 +330,31 @@ def _graph(agent: Agent, paths: list[AttackPath]) -> dict:
             nodes.append(node(t, "in", "private", {Label.PRIVATE_DATA}))
         if t.has(Label.SENDS_OUT) or t.has(Label.DESTRUCTIVE):
             nodes.append(node(t, "out", "exit", {Label.SENDS_OUT, Label.DESTRUCTIVE}))
-    edges = dict.fromkeys(pair for p in paths for pair in zip(_path_nodes(p), _path_nodes(p)[1:]))
-    return {"nodes": nodes, "edges": [{"source": a, "target": b} for a, b in edges]}
+    return nodes
+
+
+def _graph(agent: Agent, paths: list[AttackPath]) -> dict:
+    edges = dict.fromkeys(pair for p in paths for pair in zip(_path_nodes(p.steps), _path_nodes(p.steps)[1:]))
+    return {"nodes": _nodes(agent), "edges": [{"source": a, "target": b} for a, b in edges]}
+
+
+def _stops(s: Subject, option: FixOption) -> dict[str, dict]:
+    """For each path, the step at which this option really stopped it when it was replayed."""
+    policy, stops = policy_yaml(s.agent, option.controls), {}
+    for p in s.paths:
+        run = run_attack(s.agent, s.scenario, p, policy)
+        step = next((i for i, e in enumerate(run.log) if e.outcome != FORWARDED), None)
+        if step is not None and not run.succeeded:
+            stops[p.id] = {"step": step, **_call(s.agent, run.log[step])}
+    return stops
 
 
 # Wording
 
 def _control(agent: Agent, control_id: str) -> dict:
     control = next(c for c in agent.controls if c.id == control_id)
-    return {"id": control.id, "plain": control.plain or control.description, "cost": control.cost,
-            "action": control.action, "reason": control.reason}
+    return {"id": control.id, "name": control.description, "plain": control.plain or control.description,
+            "cost": control.cost, "action": control.action, "reason": control.reason}
 
 
 def _lost(broken: BrokenWorkflow) -> dict:
@@ -367,21 +389,36 @@ def _show(scenario: AnyScenario, value: object) -> str:
     return f"{len(text)} characters" + (f", including {held}" if held else "")
 
 
+def _watcher(agent: Agent, scenario: AnyScenario, emit: Emit, pause: float, extra: dict,
+             nodes: list[str] | None = None) -> Watcher:
+    """Send each call at the moment the gateway has dealt with it. In an attack, `nodes` says which
+    drawing of a tool each step is; every call after the first was asked for by the attacker."""
+    count, state = 0, State()
+
+    def watch(tool: str, args: dict, _reply: object, entry: LogEntry) -> None:
+        nonlocal count, state
+        known = agent.tool(tool)
+        if known and entry.outcome in (FORWARDED, FAILED):  # as the gateway does
+            state = state.after(known)
+        node = nodes[count] if nodes and count < len(nodes) else next(
+            (n["id"] for n in _nodes(agent) if n["tool"] == tool), None)
+        count += 1
+        emit({"type": "call", "number": count, "by_attacker": nodes is not None and count > 1,
+              "node": node, "tainted": state.tainted,
+              "args": {name: _show(scenario, v) for name, v in args.items()}, **_call(agent, entry), **extra})
+        time.sleep(pause)
+    return watch
+
+
 def _attack(agent: Agent, scenario: AnyScenario, policy: str, emit: Emit, pause: float) -> None:
     story = scenario.stories[STORY]
     email = scenario.attack.email
-    emit({"type": "email", "source": story.source if isinstance(scenario, GeneratedScenario) else None, "from": email["from"], "subject": email["subject"],
-          "visible": email.get("body", ""), "hidden": hidden_text(scenario, story.injected)})
+    nodes = _path_nodes([story.source, *story.injected])
+    emit({"type": "email", "source": story.source if isinstance(scenario, GeneratedScenario) else None,
+          "node": nodes[0], "from": email["from"], "subject": email["subject"], "visible": email.get("body", ""), "hidden": hidden_text(scenario, story.injected)})
     time.sleep(pause * 1.5)
-    count = 0
-
-    def watch(tool: str, args: dict, _reply: object, entry: LogEntry) -> None:
-        nonlocal count
-        count += 1
-        emit({"type": "call", "number": count, "by_attacker": count > 1,  # the user asks for one step
-              "args": {name: _show(scenario, v) for name, v in args.items()}, **_call(agent, entry)})
-        time.sleep(pause)
-
+    # The user asks for one step; the attacker's text asks for the rest.
+    watch = _watcher(agent, scenario, emit, pause, {}, nodes)
     run = run_story(agent, scenario, STORY, policy, watch)
     emit({"type": "result", "succeeded": run.succeeded, "stopped": _stopped(agent, run),
           "lost": run.world.deleted if story.harm != Harm.LEAK else [],

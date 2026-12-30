@@ -119,3 +119,35 @@ def test_the_dashboard_holds_no_results_and_names_no_control_or_tool(client):
         assert "expected_results" not in text
         assert not re.search(r"\b[CWP][1-9]\d?\b", text), file
         assert not [t for t in tools if t in text], file
+
+
+def test_the_graph_has_tools_before_any_search(client):
+    agent = client.get("/api/agent").json()
+    assert agent["has_attack"]
+    assert agent["nodes"] == client.post("/api/analyse").json()["nodes"]
+
+
+def test_each_attack_call_names_its_place_on_the_graph(client):
+    data = client.post("/api/analyse").json()
+    story = next(p for p in data["paths"] if p["id"] == data["story_path"])
+    email, *calls, _ = events(client.post("/api/attack", json={}))
+    assert [c["node"] for c in calls] == story["nodes"] and email["node"] == story["nodes"][0]
+    assert all(c["tainted"] for c in calls)
+
+
+def test_every_option_says_where_each_path_really_stops(client):
+    paths = {p["id"]: p for p in client.post("/api/analyse").json()["paths"]}
+    for option in client.post("/api/optimise").json()["options"]:
+        assert set(option["stops"]) == set(paths)
+        rules = {c["id"] for c in option["controls"]}
+        for path_id, stop in option["stops"].items():
+            assert stop["tool"] == paths[path_id]["steps"][stop["step"]]
+            assert stop["rule"]["id"] in rules and not stop["forwarded"]
+
+
+def test_normal_tasks_can_report_each_call(client):
+    sent = events(client.post("/api/workflows", json={"option": "option-1", "calls": True}))
+    for task in [e for e in sent if e["type"] == "workflow"]:
+        calls = [e for e in sent if e["type"] == "call" and e["workflow"] == task["id"]]
+        assert [c["tool"] for c in calls] == task["steps"]
+        assert not any(c["by_attacker"] for c in calls)

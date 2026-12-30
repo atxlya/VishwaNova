@@ -1,130 +1,92 @@
-import '@fontsource-variable/atkinson-hyperlegible-next/wght.css'
 import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css'
-import '@xyflow/react/dist/base.css'
 import './styles.css'
-import { StrictMode, useEffect, useState } from 'react'
+import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AgentContext, type AgentInfo, type Agents, type ImportResult, type Plan, useAnswer } from './api'
-import { Empty, Step } from './parts'
+import { AgentContext, type AgentInfo, type Agents, type ImportResult, useAnswer } from './api'
+import { ControlRoom } from './room'
 import { ImportStep, ReviewStep } from './setup'
-import { AgentStep, AttackStep, FixStep, GraphStep, ProveStep, ScoreStep } from './steps'
-
-const STEPS = [
-  ['agent', 'Agent'], ['attack', 'Attack'], ['graph', 'Graph'], ['fix', 'Fix'], ['prove', 'Prove'], ['scorecard', 'Scorecard'],
-]
-
-/** The step under the middle of the window. */
-function useCurrentStep(): string {
-  const [current, setCurrent] = useState(STEPS[0][0])
-  useEffect(() => {
-    // Looked up each time, because Reset and a new fix replace the sections.
-    const update = () => {
-      const above = STEPS.filter(([id]) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) < innerHeight / 2)
-      setCurrent((above.at(-1) ?? STEPS[0])[0])
-    }
-    addEventListener('scroll', update, { passive: true })
-    addEventListener('resize', update)
-    return () => {
-      removeEventListener('scroll', update)
-      removeEventListener('resize', update)
-    }
-  }, [])
-  return current
-}
 
 const NEW = ' new'  // not a possible agent id
 
-function Header(props: { reset: () => void; agents: Agents | null; current: string | null; choose: (agent: string | null) => void }) {
-  const { reset, agents, current: agent, choose } = props
-  const current = useCurrentStep()
-  return (
-    <header className="bar">
-      <h1>ChainSentry</h1>
-      <select className="agent-picker" aria-label="Agent" value={agent ?? ''} onChange={(e) => choose(e.target.value || null)}>
-        <option value="">{agents?.example ?? 'Loading…'}</option>
-        {agents?.imported.map((id) => <option key={id} value={id}>{id} (imported)</option>)}
-        <option value={NEW}>+ Import an agent…</option>
-      </select>
-      <nav aria-label="Steps">
-        {STEPS.map(([id, name], i) => (
-          <a key={id} href={`#${id}`} aria-current={id === current ? 'step' : undefined}>{i + 1} {name}</a>
-        ))}
-      </nav>
-      <button className="quiet" onClick={reset}>Reset</button>
-    </header>
-  )
-}
+type Go = (agent: string | null, setup?: boolean, note?: string | null) => void
 
-/** Steps 2 to 6. Shown afresh whenever a label, list, workflow or cost changes, so no old answer stays. */
-function Analysis({ info, changed }: { info: AgentInfo; changed: (info: AgentInfo) => void }) {
-  const fix = useAnswer<Plan>('/api/optimise')
-  const [chosen, setChosen] = useState<string | null>(null)
-  const option = fix.data?.options.find((o) => o.id === chosen) ?? fix.data?.options[0]
-  return (
-    <>
-      <AttackStep info={info} />
-      <GraphStep />
-      <FixStep info={info} changed={changed} plan={fix.data} running={fix.running} error={fix.error} ask={fix.ask}
-        option={option} choose={setChosen} />
-      {/* A different fix needs its own proof, so results from the last one are cleared. */}
-      <ProveStep key={`prove ${option?.id}`} option={option} />
-      <ScoreStep key={`score ${option?.id}`} info={info} option={option} />
-    </>
-  )
-}
-
-function Demo({ note, imported }: { note: string | null; imported: (r: ImportResult) => void }) {
+function Demo({ note, setup, bar, go, imported }: {
+  note: string | null; setup: boolean; bar: (middle: ReactNode, info: AgentInfo | null) => ReactNode; go: Go; imported: (r: ImportResult) => void
+}) {
   const loaded = useAnswer<AgentInfo>('/api/agent', 'GET')
   const { ask } = loaded
   useEffect(() => void ask(), [ask])
   const [latest, setLatest] = useState<AgentInfo | null>(null)
   const [version, setVersion] = useState(0)
+  const [visit, setVisit] = useState(0)
   const info = latest ?? loaded.data
-  const changed = (next: AgentInfo) => {
-    setLatest(next)
-    setVersion((v) => v + 1)
+  const agent = info?.imported ? info.id : null
+  if (!info) return <div className="sheet">{bar(null, null)}<main id="main"><p role="status">{loaded.error ?? 'Loading the agent…'}</p></main></div>
+  const waiting = info.tools.some((t) => t.label_status !== 'confirmed')
+  if (info.imported && (setup || waiting)) {
+    return (
+      <div className="sheet">
+        {bar(waiting ? null : <button className="main" onClick={() => go(agent)}>Open control room</button>, info)}
+        <main id="main">
+          <ReviewStep info={info} note={note} imported={imported} changed={(next) => { setLatest(next); setVersion((v) => v + 1) }} />
+        </main>
+      </div>
+    )
   }
-  if (!info) return <Step number={1} id="agent" title="The agent" lead="Loading the agent…" error={loaded.error} />
-  const waiting = info.tools.filter((t) => t.label_status !== 'confirmed').length
-  return (
-    <>
-      {info.imported
-        ? <ReviewStep info={info} note={note} changed={changed} imported={imported} />
-        : <AgentStep info={info} />}
-      {waiting
-        ? <section className="step locked"><Empty>Steps 2 to 6 open when a person has confirmed every tool. {waiting} to go.</Empty></section>
-        : <Analysis key={version} info={info} changed={changed} />}
-    </>
-  )
+  // Shown afresh after any change to the agent, so no old answer stays.
+  return <ControlRoom key={`${version} ${visit}`} info={info} bar={(status) => bar(status, info)}
+    setup={() => go(agent, true)} reset={() => setVisit((v) => v + 1)} />
 }
 
 function App() {
+  const query = new URLSearchParams(location.search)
   const [visit, setVisit] = useState(0)
-  const [agent, setAgent] = useState<string | null>(null)
+  const [agent, setAgent] = useState<string | null>(query.has('import') ? NEW : query.get('agent'))
+  const [setup, setSetup] = useState(query.has('setup'))
   const [note, setNote] = useState<string | null>(null)
   const agents = useAnswer<Agents>('/api/agents', 'GET')
   const { ask } = agents
   useEffect(() => void ask(), [ask])
-  const show = (next: string | null, message: string | null = null) => {
+
+  const go: Go = (next, toSetup = false, message = null) => {
     setAgent(next)
+    setSetup(toSetup)
     setNote(message)
     setVisit((v) => v + 1)
-    history.replaceState(null, '', location.pathname)
-    window.scrollTo({ top: 0, behavior: 'instant' })
+    const where = new URLSearchParams(next === NEW ? { import: '' } : { ...(next && { agent: next }), ...(toSetup && { setup: '' }) })
+    history.replaceState(null, '', where.size ? `?${where}` : location.pathname)
   }
   const imported = (r: ImportResult) => {
     void ask()
-    show(r.id, r.note)
+    go(r.id, true, r.note)
   }
+
+  const bar = (middle: ReactNode, info: AgentInfo | null) => (
+    <header className="bar">
+      <a className="skip" href="#main">Skip to content</a>
+      <h1 translate="no">ChainSentry</h1>
+      <label className="picker"><span>Agent</span>
+        <select name="agent" value={agent ?? ''} onChange={(e) => go(e.target.value || null)}>
+          <option value="">{agents.data?.example ?? 'Loading…'}</option>
+          {agents.data?.imported.map((id) => <option key={id} value={id}>{id} (imported)</option>)}
+          <option value={NEW}>Import an agent…</option>
+        </select>
+      </label>
+      {middle}
+      <div className="bar-end">
+        {agent !== NEW && <p className="honest"><span>Scripted agent, simulated tools</span>
+          <span>{info?.imported ? 'Generated simulation' : 'Worked example'}</span></p>}
+        {info?.imported && !setup && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
+        <button className="quiet" onClick={() => go(agent === NEW ? null : agent, false)}>{agent === NEW ? 'Cancel' : 'Reset'}</button>
+      </div>
+    </header>
+  )
   return (
-    <>
-      <Header reset={() => show(agent)} agents={agents.data} current={agent} choose={show} />
-      <main key={visit}>
-        {agent === NEW
-          ? <ImportStep labelsBy={agents.data?.labels_by ?? ''} done={imported} />
-          : <AgentContext value={agent}><Demo note={note} imported={imported} /></AgentContext>}
-      </main>
-    </>
+    <div className="app" key={visit}>
+      {agent === NEW
+        ? <div className="sheet">{bar(null, null)}<main id="main"><ImportStep labelsBy={agents.data?.labels_by ?? ''} done={imported} /></main></div>
+        : <AgentContext value={agent}><Demo note={note} setup={setup} bar={bar} go={go} imported={imported} /></AgentContext>}
+    </div>
   )
 }
 

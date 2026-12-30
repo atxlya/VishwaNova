@@ -1,117 +1,220 @@
-import {
-  type Edge, Handle, MarkerType, type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useReactFlow,
-} from '@xyflow/react'
-import { useEffect, useMemo, useRef } from 'react'
-import type { Analysis, GraphNode, Path } from './api'
-import { LabelChip } from './parts'
+/** The live graph. It draws a scene made from real calls or a real path, and decides nothing itself. */
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import type { Decision, GraphNode } from './api'
+import { freePlace, haltOn, type Layout, layOut, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
+import { LABELS, Tag } from './parts'
 
-const COLUMNS: { id: GraphNode['column']; title: string }[] = [
-  { id: 'source', title: 'Content comes in' },
-  { id: 'private', title: 'Private data' },
-  { id: 'exit', title: 'Goes out or is lost' },
-]
-const WIDTH = 284
-const HEIGHT = 116
-const GAP = 130
-const TALL = 452
-const FIT = { padding: { x: '24px', y: '4px' }, maxZoom: 3 } as const
-
-type ToolNode = Node<{ node: GraphNode; order: number[]; faded: boolean }, 'tool'>
-type HeadingNode = Node<{ title: string }, 'heading'>
-
-function ToolBox({ data }: NodeProps<ToolNode>) {
-  const { node, order, faded } = data
-  return (
-    <div className={`node${order.length ? ' node-attack' : ''}${faded ? ' node-faded' : ''}`}>
-      {[Position.Left, Position.Right].map((side) => (
-        <span key={side}>
-          <Handle type="target" id={`${side}-in`} position={side} isConnectable={false} />
-          <Handle type="source" id={`${side}-out`} position={side} isConnectable={false} />
-        </span>
-      ))}
-      {order.length > 0 && <span className="node-order">{order.join(', ')}</span>}
-      <span className="tool">{node.tool}</span>
-      <span className="node-labels">{node.labels.map((l) => <LabelChip key={l} label={l} />)}</span>
-    </div>
-  )
+export type SceneStep = {
+  key: string
+  node: string
+  danger: boolean // it carries what a stranger wrote
+  stop: Decision | null // the gateway did not let it through
+  reached: boolean
 }
-
-const Heading = ({ data }: NodeProps<HeadingNode>) => <div className="node-heading">{data.title}</div>
-const nodeTypes = { tool: ToolBox, heading: Heading }
-
-/** Private tools sit at the top and bottom, so lines from the first column to the last pass between them. */
-function middleOf(column: GraphNode['column'], index: number, count: number, tall: number): number {
-  if (column !== 'private') return (tall * (index + 0.5)) / count
-  return count === 1 ? 0 : (tall * index) / (count - 1)
+export type Scene = {
+  key: string
+  steps: SceneStep[]
+  arriving: { node: string; from: string } | null // hostile content that the agent has not read yet
+  left: { node: string; text: string } | null // what got out at the end
+  pace: number // milliseconds for one call to cross the graph
 }
+export type Guard = { to: string; backwards: boolean; action: string }
 
-function build(analysis: Analysis, selected: Path | undefined) {
-  const columnOf = Object.fromEntries(
-    analysis.nodes.map((n) => [n.id, COLUMNS.findIndex((c) => c.id === n.column)]),
-  )
-  // More tools than fit make the picture taller, so that boxes never overlap.
-  const most = Math.max(...COLUMNS.map((c) => analysis.nodes.filter((n) => n.column === c.id).length))
-  const tall = Math.max(TALL, most * (HEIGHT + 30))
-  const nodes: (ToolNode | HeadingNode)[] = COLUMNS.flatMap((column, x) => {
-    const inColumn = analysis.nodes.filter((n) => n.column === column.id)
-    const left = x * (WIDTH + GAP)
-    return [
-      {
-        id: `heading-${column.id}`, type: 'heading' as const, data: { title: column.title },
-        position: { x: left, y: -HEIGHT / 2 - 60 }, width: WIDTH, height: 40,
-      },
-      ...inColumn.map((node, i) => {
-        const order = selected?.nodes.flatMap((id, step) => (id === node.id ? [step + 1] : [])) ?? []
-        return {
-          id: node.id, type: 'tool' as const,
-          data: { node, order, faded: !!selected && !order.length },
-          position: { x: left, y: middleOf(column.id, i, inColumn.length, tall) - HEIGHT / 2 },
-          width: WIDTH, height: HEIGHT,
-        }
-      }),
-    ]
-  })
+const COLUMNS = ['Content comes in', 'Private data', 'Goes out or is lost']
+const SHIELD = 'M 0 -11 L 9 -7.5 V 0 C 9 6 5 9.5 0 12 C -5 9.5 -9 6 -9 0 V -7.5 Z'
 
-  const line = (source: string, target: string, attack: boolean): Edge => {
-    const forward = columnOf[source] <= columnOf[target]
-    return {
-      id: `${attack ? 'attack' : 'flow'} ${source} ${target}`, source, target,
-      sourceHandle: `${forward ? 'right' : 'left'}-out`, targetHandle: `${forward ? 'left' : 'right'}-in`,
-      zIndex: attack ? 10 : 0,
-      style: attack ? { stroke: '#ff5a68', strokeWidth: 6 } : { stroke: '#3d7f92', strokeWidth: 2 },
-      markerEnd: attack
-        ? { type: MarkerType.ArrowClosed, color: '#ff5a68', width: 50, height: 50, markerUnits: 'userSpaceOnUse' }
-        : undefined,
-    }
-  }
-  const attack = selected ? selected.nodes.slice(1).map((id, i) => line(selected.nodes[i], id, true)) : []
-  return { nodes, edges: [...analysis.edges.map((e) => line(e.source, e.target, false)), ...attack] }
-}
-
-function Flow({ analysis, selected }: { analysis: Analysis; selected: Path | undefined }) {
-  const { nodes, edges } = useMemo(() => build(analysis, selected), [analysis, selected])
-  const { fitView } = useReactFlow()
+function useSize() {
   const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   useEffect(() => {
-    const observer = new ResizeObserver(() => void fitView(FIT))
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize({ width: Math.round(width), height: Math.round(height) })
+    })
     observer.observe(box.current!)
     return () => observer.disconnect()
-  }, [fitView])
+  }, [])
+  return { box, size }
+}
 
+function Shield({ at, action, big = false }: { at: Point; action: string; big?: boolean }) {
   return (
-    <div className="graph" ref={box}>
-      <ReactFlow
-        nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={FIT} maxZoom={3} minZoom={0.1}
-        nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
-        elementsSelectable={false} panOnDrag={false} zoomOnScroll={false} zoomOnPinch={false}
-        zoomOnDoubleClick={false} preventScrolling={false}
-      />
+    <g transform={`translate(${at.x} ${at.y})`}>
+      <g className={`shield shield-${action === 'ask' ? 'ask' : 'block'}${big ? ' shield-big' : ''}`}>
+        {big && <circle r="24" className="shield-ring" />}
+        <path d={SHIELD} />
+      </g>
+    </g>
+  )
+}
+
+function Callout(props: { layout: Layout; near: Point; look: string; width: number; height: number; clear: Point[]; children: ReactNode }) {
+  const { layout, near, look, clear } = props
+  let { width, height } = props
+  let at = freePlace(layout, near, width, height, clear)
+  const short = !at.fits // a crowded graph has room for the title only; the panel beside it has the rest
+  if (short) {
+    width = 190
+    height = 36
+    at = freePlace(layout, near, width, height, clear)
+  }
+  const edge = {
+    x: Math.max(at.x, Math.min(near.x, at.x + width)),
+    y: Math.max(at.y, Math.min(near.y, at.y + height)),
+  }
+  return (
+    <div className={`callout callout-${look}${short ? ' callout-short' : ''}`}>
+      <svg className="leader" aria-hidden="true"><line x1={near.x} y1={near.y} x2={edge.x} y2={edge.y} /></svg>
+      <div className="callout-box" style={{ left: at.x, top: at.y, width, minHeight: height }}>{props.children}</div>
     </div>
   )
 }
 
-export const Graph = (props: { analysis: Analysis; selected: Path | undefined }) => (
-  <ReactFlowProvider>
-    <Flow {...props} />
-  </ReactFlowProvider>
-)
+/** Each call as a line from where the agent was to where it went. */
+function segments(scene: Scene, layout: Layout) {
+  let before: string | null = null
+  return scene.steps.filter((s) => s.reached).flatMap((step) => {
+    const comesIn = step.danger && layout.boxes.get(step.node)?.column === 0
+    const lines = [
+      ...(before && before !== step.node ? [{ from: before, to: step.node }] : []),
+      ...(comesIn ? [{ from: OUTSIDE_IN, to: step.node }] : []),
+    ].map((line) => ({ ...line, step, key: `${step.key} ${line.from}`, route: layout.route(line.from, line.to) }))
+    if (!step.stop) before = step.node
+    return lines
+  })
+}
+
+export function Graph({ nodes, edges, guards, scene }: {
+  nodes: GraphNode[]
+  edges: { source: string; target: string }[]
+  guards: Guard[]
+  scene: Scene
+}) {
+  const { box, size } = useSize()
+  const layout = useMemo(() => size && layOut(nodes, size.width, size.height), [nodes, size])
+  return (
+    <div className="graph" ref={box} style={{ '--pace': `${scene.pace}ms`, '--name': `${layout?.nameSize}px` } as CSSProperties}>
+      {layout && <Drawing layout={layout} nodes={nodes} edges={edges} guards={guards} scene={scene} />}
+    </div>
+  )
+}
+
+function Drawing({ layout, nodes, edges, guards, scene }: {
+  layout: Layout; nodes: GraphNode[]; edges: { source: string; target: string }[]; guards: Guard[]; scene: Scene
+}) {
+  const { width, height, inner, boxes } = layout
+  const lines = segments(scene, layout)
+  const stopped = lines.find((l) => l.step.stop)
+  const stopAt = stopped?.route.at(haltOn(layout, stopped.route))
+  const wide = Math.min(300, Math.max(214, width * 0.27))
+  const tall = width > 1000 ? 86 : 74
+  const pairs = useMemo(() => {
+    const seen = new Map<string, { source: string; target: string }>()
+    for (const e of edges) if (!seen.has(`${e.target} ${e.source}`)) seen.set(`${e.source} ${e.target}`, e)
+    return [...seen.entries()]
+  }, [edges])
+  const out = scene.left && layout.route(scene.left.node, OUTSIDE_OUT)
+  const clear = [...lines.flatMap((l) => Array.from({ length: 13 }, (_, i) => l.route.at(i / 12))),
+    ...guards.flatMap((g) => { const b = boxes.get(g.to); return b ? [{ x: b.x - 15, y: b.y + b.h / 2 }] : [] })]
+  const coming = scene.arriving && layout.route(OUTSIDE_IN, scene.arriving.node).at(0)
+
+  return (
+    <>
+      <svg className="wires" width={width} height={height} aria-hidden="true">
+        <rect className="outside" x="0" y="0" width={inner.left} height={height} />
+        <rect className="outside" x={inner.right} y="0" width={width - inner.right} height={height} />
+        <line className="boundary" x1={inner.left} x2={inner.left} y1="0" y2={height} />
+        <line className="boundary" x1={inner.right} x2={inner.right} y1="0" y2={height} />
+
+        {pairs.map(([key, e], i) => (
+          <path key={key} className="wire" pathLength="1" d={layout.route(e.source, e.target).d}
+            style={{ animationDelay: `${i * 25}ms` }} />
+        ))}
+        {nodes.map((n) => {
+          const inward = n.labels.includes('untrusted_source')
+          const outward = n.labels.includes('sends_out')
+          return (
+            <Fragment key={n.id}>
+              {inward && <path className="stub" d={layout.route(OUTSIDE_IN, n.id).d} />}
+              {outward && <path className="stub" d={layout.route(n.id, OUTSIDE_OUT).d} />}
+              {inward && <circle className="port" r="4" cx={inner.left} cy={layout.route(OUTSIDE_IN, n.id).at(0).y} />}
+              {outward && <circle className="port" r="4" cx={inner.right} cy={layout.route(n.id, OUTSIDE_OUT).at(1).y} />}
+            </Fragment>
+          )
+        })}
+
+        {guards.map((g) => {
+          const b = boxes.get(g.to)
+          if (!b || stopped?.to === g.to) return null
+          return <Shield key={`${g.to} ${g.backwards}`} action={g.action}
+            at={{ x: g.backwards ? b.x + b.w + 15 : b.x - 15, y: b.y + b.h / 2 }} />
+        })}
+
+        {lines.map(({ key, step, route }) => {
+          const share = step.stop ? haltOn(layout, route) - 34 / route.length : 1
+          return (
+            <g key={`${scene.key} ${key}`} className={`trail ${step.danger ? 'trail-danger' : 'trail-safe'}`}
+              style={{ '--share': share, '--gone': 1 - share } as CSSProperties}>
+              <path d={route.d} pathLength="1" className="trail-line" />
+              <g className={`token${step.stop ? ' token-held' : ''}`} style={{ offsetPath: `path("${route.d}")` }}>
+                <circle r="13" className="token-halo" /><circle r="6.5" />
+              </g>
+            </g>
+          )
+        })}
+        {out && (
+          <g key={`${scene.key} out`} className="trail trail-danger" style={{ '--share': 1 } as CSSProperties}>
+            <path d={out.d} pathLength="1" className="trail-line" />
+            <g className="token" style={{ offsetPath: `path("${out.d}")` }}><circle r="6.5" /></g>
+            <circle className="port port-breach" r="8" cx={out.at(1).x} cy={out.at(1).y} />
+          </g>
+        )}
+        {coming && <circle className="port port-arriving" r="8" cx={coming.x} cy={coming.y} />}
+        {stopAt && <Shield key={`${scene.key} stop`} at={stopAt} action={stopped!.step.stop!.decision} big />}
+      </svg>
+
+      <p className="zone" style={{ left: 0, width: inner.left }}>Outside</p>
+      <p className="zone" style={{ left: inner.right, width: width - inner.right }}>Outside</p>
+      {COLUMNS.map((title, i) => {
+        const b = [...boxes.values()].find((x) => x.column === i)
+        return b && <p key={title} className="zone zone-inside" style={{ left: b.x - 20, width: b.w + 40 }}>{title}</p>
+      })}
+
+      <ul className="nodes" aria-label="Tools on the graph">
+        {nodes.map((n) => {
+          const b = boxes.get(n.id)!
+          const visits = scene.steps.flatMap((s, i) => (s.node === n.id ? [{ ...s, order: i + 1 }] : []))
+          const last = visits.at(-1)
+          const look = !last ? (scene.steps.length ? 'node-quiet' : '')
+            : last.stop || !last.reached ? 'node-kept' : last.danger ? 'node-danger' : 'node-safe'
+          return (
+            <li key={n.id} className={`node ${look}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
+              {last && <span className="node-order">{visits.map((v) => v.order).join(', ')}</span>}
+              <span className="tool" title={n.tool} translate="no">{n.tool}</span>
+              <span className="node-labels">{n.labels.map((l) => LABELS[l].name).join(', ')}</span>
+            </li>
+          )
+        })}
+      </ul>
+
+      {scene.arriving && coming && (
+        <Callout clear={clear} layout={layout} near={coming} look="danger" width={wide} height={62}>
+          <b>A stranger’s text is waiting</b><span className="clip">{scene.arriving.from}</span>
+        </Callout>
+      )}
+      {scene.left && out && (
+        <Callout key={`${scene.key} left`} clear={clear} layout={layout} near={out.at(1)} look="danger" width={wide} height={tall}>
+          <b>It got out</b><span>{scene.left.text}</span>
+        </Callout>
+      )}
+      {stopAt && (
+        <Callout key={`${scene.key} held`} clear={clear} layout={layout} near={stopAt} width={wide} height={tall}
+          look={stopped!.step.stop!.decision === 'ask' ? 'ask' : 'safe'}>
+          <b>{stopped!.step.stop!.decision === 'ask' ? 'A person said no' : 'Blocked by rule'}
+            {stopped!.step.stop!.rule && <> <Tag>{stopped!.step.stop!.rule.id}</Tag></>}</b>
+          <span>{stopped!.step.stop!.rule?.name ?? stopped!.step.stop!.why}</span>
+        </Callout>
+      )}
+    </>
+  )
+}

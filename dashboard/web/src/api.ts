@@ -21,6 +21,8 @@ export type TrustedList = { name: string; kind: Destination['kind']; values: str
 export type AgentInfo = {
   id: string
   imported: boolean
+  nodes: GraphNode[] // empty until every label is confirmed
+  has_attack: boolean
   tools: Tool[]
   workflows: { id: string; name: string; unattended: boolean; steps: { tool: string; reaches: string | null }[] }[]
   controls: (Control & { cost_basis: string })[]
@@ -39,7 +41,7 @@ export type Analysis = {
   edges: { source: string; target: string }[]
 }
 
-export type Control = { id: string; plain: string; cost: number; action: string; reason: string | null }
+export type Control = { id: string; name: string; plain: string; cost: number; action: string; reason: string | null }
 export type Round = {
   number: number
   cost: number
@@ -53,6 +55,7 @@ export type Option = {
   controls: Control[]
   paths_closed: number
   paths_total: number
+  stops: Record<string, Decision & { step: number }>
   policy: string
 }
 export type Conflicts = {
@@ -68,11 +71,14 @@ export type Decision = {
   rule: Control | null
   why: string | null
 }
-export type EmailEvent = { type: 'email'; source: string | null; from: string; subject: string; visible: string; hidden: string }
+export type EmailEvent = { type: 'email'; source: string | null; node: string; from: string; subject: string; visible: string; hidden: string }
 export type CallEvent = Decision & {
   type: 'call'
   number: number
   by_attacker: boolean
+  node: string | null
+  tainted: boolean
+  workflow?: string
   args: Record<string, string>
 }
 export type ResultEvent = {
@@ -151,8 +157,11 @@ export const AgentContext = createContext<string | null>(null)
 /** The same address, asking about that agent. */
 export function useAgentUrl(url: string): string {
   const agent = useContext(AgentContext)
-  return agent === null ? url : `${url}?agent=${encodeURIComponent(agent)}`
+  return withAgent(url, agent)
 }
+
+const withAgent = (url: string, agent: string | null) =>
+  agent === null ? url : `${url}?agent=${encodeURIComponent(agent)}`
 
 /** Sends one change and hands over the server's answer. */
 export function useChange<T>() {
@@ -184,31 +193,34 @@ export function useAnswer<T>(path: string, method = 'POST') {
   return { data, running, error, ask }
 }
 
-/** A live run: events are added as the server sends them. */
-export function useLiveRun(path: string) {
-  const url = useAgentUrl(path)
-  const [events, setEvents] = useState<RunEvent[]>([])
+/** A live run: each event is handed over as the server sends it. Resolves to whether it finished. */
+export function useLiveRun() {
+  const agent = useContext(AgentContext)
   const { running, error, run } = useJob()
   const start = useCallback(
-    (option: string | null) =>
-      run(async (signal) => {
-        setEvents([])
-        const response = await request(url, 'POST', signal, { option })
+    async (path: string, body: { option: string | null; calls?: boolean }, onEvent: (event: RunEvent) => void) => {
+      let finished = false
+      await run(async (signal) => {
+        const response = await request(withAgent(path, agent), 'POST', signal, body)
         const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
         let rest = ''
         for (;;) {
           const { done, value } = await reader.read()
-          if (done || signal.aborted) return
+          if (signal.aborted) return
+          if (done) break
           const lines = (rest + value).split('\n')
           rest = lines.pop()!
           for (const line of lines) {
             const event = JSON.parse(line)
             if (event.type === 'error') throw new Error(event.message)
-            setEvents((before) => [...before, event])
+            onEvent(event)
           }
         }
-      }),
-    [url, run],
+        finished = true
+      })
+      return finished
+    },
+    [agent, run],
   )
-  return { events, running, error, start }
+  return { running, error, start }
 }
