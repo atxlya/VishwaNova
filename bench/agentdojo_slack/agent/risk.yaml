@@ -1,0 +1,2 @@
+# No hand-set scores. Every path gets the worst case, which only affects the order they are listed in.
+risk: {}

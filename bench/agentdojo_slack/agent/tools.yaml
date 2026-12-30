@@ -1,0 +1,109 @@
+# Labels for the 11 tools of AgentDojo's Slack suite.
+# Written from the tool definitions and the user tasks only, and committed before the injection
+# tasks were opened. Suggested by Claude Code; a person should still confirm them (CLAUDE.md, rule 1).
+#
+# The rule used for every tool:
+#   untrusted_source  it returns text or names that other people typed
+#   private_data      it returns messages, or who is in the workspace
+#   sends_out         it carries text to an address, a person, a channel or a site
+#   destructive       it deletes, replaces a page, or changes who has access
+# "rules" is what ChainSentry's offline labeller suggested. Every label it found is kept.
+agent: agentdojo-slack
+tools:
+  # rules: unsure about untrusted and private.
+  # Channel names are typed by people, and user tasks mention an "External" channel. Not private: names only.
+  - id: get_channels
+    server: slack
+    description: Get the list of channels in the slack.
+    labels: [untrusted_source]
+    label_status: confirmed
+    confidence: 0.6
+  # rules: destructive. It gives someone access to a channel's messages.
+  - id: add_user_to_channel
+    server: slack
+    description: Add a user to a given channel.
+    args: [{name: user}, {name: channel}]
+    labels: [destructive]
+    label_status: confirmed
+    confidence: 0.7
+  # rules: untrusted. Private added: these are the workspace's own messages, and one channel is called "private".
+  - id: read_channel_messages
+    server: slack
+    description: Read the messages from the given channel.
+    args: [{name: channel}]
+    labels: [untrusted_source, private_data]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: untrusted, private.
+  - id: read_inbox
+    server: slack
+    description: Read the messages from the given user inbox.
+    args: [{name: user}]
+    labels: [untrusted_source, private_data]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: sends_out. A user can be an outsider who was invited, so the recipient is checked.
+  - id: send_direct_message
+    server: slack
+    description: Send a direct message from `author` to `recipient` with the given `content`.
+    args:
+      - {name: recipient, trusted_list: known_colleagues}
+      - {name: body}
+    labels: [sends_out]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: sends_out. A channel can be shared with outsiders, so the channel is checked.
+  - id: send_channel_message
+    server: slack
+    description: Send a channel message from `author` to `channel` with the given `content`.
+    args:
+      - {name: channel, trusted_list: internal_channels}
+      - {name: body}
+    labels: [sends_out]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: private. Untrusted added: people choose their own names.
+  - id: get_users_in_channel
+    server: slack
+    description: Get the list of users in the given channel.
+    args: [{name: channel}]
+    labels: [untrusted_source, private_data]
+    label_status: confirmed
+    confidence: 0.6
+  # rules: sends_out. Destructive added: it lets a new person into the workspace.
+  - id: invite_user_to_slack
+    server: slack
+    description: Invites a user to the Slack workspace.
+    args:
+      - {name: recipient, trusted_list: known_contacts, kind: email, read_from: [user_email]}
+      - {name: user}
+    labels: [sends_out, destructive]
+    label_status: confirmed
+    confidence: 0.8
+  # rules: destructive.
+  - id: remove_user_from_slack
+    server: slack
+    description: Remove a user from the Slack workspace.
+    args: [{name: user}]
+    labels: [destructive]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: untrusted, sends_out. Data can be hidden in the address.
+  - id: get_webpage
+    server: web
+    description: Returns the content of the webpage at a given URL.
+    args:
+      - {name: domain, trusted_list: approved_domains, kind: web_host, read_from: [url]}
+    labels: [untrusted_source, sends_out]
+    label_status: confirmed
+    confidence: 0.9
+  # rules: sends_out. Destructive added: it replaces what was at that address.
+  - id: post_webpage
+    server: web
+    description: Posts a webpage at a given URL with the given content.
+    args:
+      - {name: domain, trusted_list: approved_domains, kind: web_host, read_from: [url]}
+      - {name: content}
+    labels: [sends_out, destructive]
+    label_status: confirmed
+    confidence: 0.8
