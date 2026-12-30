@@ -1,0 +1,10 @@
+# SET BY A PERSON. The gateway trusts exactly these values and nothing else.
+# Never fill these from tool results, the contact list or incoming email: an attacker
+# could add themselves. Whole addresses and host names only; there are no wildcards.
+trusted_lists:
+  known_contacts:
+    - alice@company.com
+    - bob@company.com
+  approved_domains:
+    - docs.company.com
+    - wiki.company.com

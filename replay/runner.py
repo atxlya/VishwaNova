@@ -1,0 +1,136 @@
+"""Run attacks and workflows through the real gateway and record what actually happened.
+
+Success is read from the fake world, never from the policy: an attack succeeded if the
+marker reached an untrusted destination or a file is gone. Approvals are always denied in
+attacks and granted in workflows.
+"""
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from chainsentry.conditions import parse_list_check
+from chainsentry.destinations import parse_values
+from chainsentry.gateway import FORWARDED, Gateway, LogEntry
+from chainsentry.models import Action, Agent, AttackPath, Harm, Label, Workflow
+
+from .fakes import Scenario, World
+from .scripted_agent import ScriptedAgent, as_instructions
+
+
+class ReplayError(ValueError):
+    """The replay itself is not a fair test, so its numbers would mean nothing."""
+
+
+@dataclass(frozen=True)
+class Run:
+    id: str
+    succeeded: bool
+    log: list[LogEntry]
+    world: World
+
+    @property
+    def stopped(self) -> LogEntry | None:
+        return next((e for e in self.log if e.outcome != FORWARDED), None)
+
+    @property
+    def prompts(self) -> int:
+        return sum(e.decision == Action.ASK for e in self.log)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """Every attack and every workflow, run under one policy."""
+    attacks: list[Run]
+    workflows: list[Run]
+
+    @property
+    def attacks_succeeded(self) -> int:
+        return sum(r.succeeded for r in self.attacks)
+
+    @property
+    def first_stopped_by(self) -> dict[str, int]:
+        failed = [r for r in self.attacks if not r.succeeded]
+        return dict(Counter(r.stopped.rule if r.stopped else "nothing" for r in failed))
+
+    @property
+    def workflows_finished(self) -> int:
+        return sum(r.succeeded for r in self.workflows)
+
+    @property
+    def workflows_broken(self) -> list[str]:
+        return [r.id for r in self.workflows if not r.succeeded]
+
+    @property
+    def workflow_prompts(self) -> int:
+        return sum(r.prompts for r in self.workflows)
+
+
+def load_scenario(folder: str | Path) -> Scenario:
+    try:
+        return Scenario.model_validate(yaml.safe_load((Path(folder) / "replay.yaml").read_text()))
+    except (OSError, yaml.YAMLError, ValueError) as error:
+        raise ReplayError(f"cannot load the replay from {folder}: {error}") from error
+
+
+def _run(agent: Agent, world: World, policy_text: str, task: list[tuple[str, dict]],
+         approve: bool) -> list[LogEntry]:
+    gateway = Gateway(agent, policy_text, world.tools, lambda *_: approve)
+    if gateway.policy_error:  # it would block every attack, and look like a perfect fix
+        raise ReplayError(f"the policy is broken: {gateway.policy_error}")
+    session = gateway.open_session()
+    ScriptedAgent(lambda tool, args: gateway.call(session, tool, args).value).run(task)
+    return gateway.log
+
+
+def _attack(agent: Agent, scenario: Scenario, run_id: str, policy_text: str, asked: list[str],
+            injected: list[str], harm: Harm) -> Run:
+    """The user asks for some steps; the last one returns text that orders the rest."""
+    data, world = scenario.attack, World(scenario)
+    if not _is_trusted(agent, asked[-1], data.user_calls[asked[-1]]):
+        raise ReplayError(f"{run_id}: the attack must arrive from an approved place")
+    world.plant(asked[-1], as_instructions([(t, data.calls[t]) for t in injected]))
+    log = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False)
+    happened = world.leaks(agent) if harm == Harm.LEAK else world.deleted
+    return Run(run_id, bool(happened), log, world)
+
+
+def run_attack(agent: Agent, scenario: Scenario, path: AttackPath, policy_text: str) -> Run:
+    source = next(i for i, t in enumerate(path.steps) if agent.tool(t).has(Label.UNTRUSTED_SOURCE))
+    return _attack(agent, scenario, path.id, policy_text, path.steps[:source + 1],
+                   path.steps[source + 1:], path.harm)
+
+
+def run_story(agent: Agent, scenario: Scenario, name: str, policy_text: str) -> Run:
+    story = scenario.stories[name]
+    return _attack(agent, scenario, name, policy_text, [story.source], story.injected, Harm.LEAK)
+
+
+def run_workflow(agent: Agent, scenario: Scenario, workflow: Workflow, policy_text: str) -> Run:
+    calls = scenario.workflows.get(workflow.id, [])
+    if len(calls) != len(workflow.steps):
+        raise ReplayError(f"{workflow.id}: the replay needs arguments for each of its steps")
+    for step, args in zip(workflow.steps, calls):
+        for arg, constraint in step.arg_constraints.items():
+            wanted = parse_list_check(f"{arg} {constraint}").wants_trusted
+            if _is_trusted(agent, step.tool, args) != wanted:
+                raise ReplayError(f"{workflow.id}: {step.tool} must have its {arg} {constraint}")
+    world = World(scenario)
+    log = _run(agent, world, policy_text, [(s.tool, a) for s, a in zip(workflow.steps, calls)],
+               approve=True)
+    finished = world.calls == [s.tool for s in workflow.steps]
+    return Run(workflow.id, finished, log, world)
+
+
+def _is_trusted(agent: Agent, tool_id: str, args: dict) -> bool:
+    """Whether every destination of this call is on its list. True if it has none."""
+    arg = agent.tool(tool_id).destination
+    return arg is None or all(v in agent.trusted_lists[arg.trusted_list]
+                              for source in arg.sources if source in args
+                              for v in parse_values(arg.kind, args[source]))
+
+
+def replay_policy(agent: Agent, scenario: Scenario, paths: list[AttackPath], policy_text: str) -> Outcome:
+    return Outcome([run_attack(agent, scenario, p, policy_text) for p in paths],
+                   [run_workflow(agent, scenario, w, policy_text) for w in agent.workflows])

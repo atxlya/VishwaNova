@@ -1,5 +1,7 @@
 # The agent's tools and their security labels.
 # trusted_list names the list an argument is checked against (known contacts, approved domains).
+# kind says how to read its value exactly. read_from names the call arguments that hold it, so
+# a recipient is checked wherever it appears. A call with any other argument is blocked.
 agent: office-assistant
 tools:
   - id: read_inbox
@@ -13,7 +15,7 @@ tools:
     server: web
     description: Fetch a web page
     args:
-      - {name: domain, trusted_list: approved_domains}
+      - {name: domain, trusted_list: approved_domains, kind: web_host, read_from: [url]}
     labels: [untrusted_source, sends_out]
     label_status: confirmed
     confidence: 1.0
@@ -37,7 +39,7 @@ tools:
     server: mail
     description: Send an email
     args:
-      - {name: recipient, trusted_list: known_contacts}
+      - {name: recipient, trusted_list: known_contacts, kind: email, read_from: [to, cc, bcc]}
       - {name: body}
     labels: [sends_out]
     label_status: confirmed

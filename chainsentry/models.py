@@ -36,9 +36,21 @@ class Harm(StrEnum):
     UNWANTED_ACTION = "unwanted_action"
 
 
+class ArgKind(StrEnum):
+    TEXT = "text"
+    EMAIL = "email"
+    WEB_HOST = "web_host"
+
+
 class ToolArg(Data):
     name: str
+    kind: ArgKind = ArgKind.TEXT
+    read_from: list[str] = []  # the call arguments that hold it; empty means its own name
     trusted_list: str | None = None  # the list of values this argument is checked against
+
+    @property
+    def sources(self) -> list[str]:
+        return self.read_from or [self.name]
 
 
 class Tool(Data):
@@ -131,6 +143,15 @@ class Agent(Data):
     workflows: list[Workflow]
     controls: list[Control]
     risk: dict[str, RiskHint] = {}
+    trusted_lists: dict[str, list[str]] = {}  # set by a person
+
+    @model_validator(mode="after")
+    def _one_kind_per_list(self):
+        kinds: dict[str, ArgKind] = {}
+        for arg in (a for t in self.tools for a in t.args if a.trusted_list):
+            if kinds.setdefault(arg.trusted_list, arg.kind) != arg.kind:
+                raise ValueError(f"list {arg.trusted_list} is used for two kinds of value")
+        return self
 
     def tool(self, tool_id: str) -> Tool | None:
         return next((t for t in self.tools if t.id == tool_id), None)
@@ -149,6 +170,7 @@ class Policy(Data):
     agent: str
     default: Literal["allow"]
     unlabelled_tools: Literal["block"]
+    trusted_lists: dict[str, list[str]] = {}
     rules: list[Rule]
 
 

@@ -4,6 +4,7 @@ import json
 import yaml
 
 from .conditions import ListCheck, parse_condition
+from .destinations import DestinationError, parse_entry
 from .models import Action, Agent, Policy, Rule, Tool
 
 STRICTNESS = [Action.ALLOW, Action.ASK, Action.BLOCK]
@@ -27,6 +28,17 @@ def check_rule(agent: Agent, rule: Rule) -> None:
         check_against_tool(check, tool)
 
 
+def exact_lists(agent: Agent, lists: dict[str, list[str]]) -> dict[str, list[str]]:
+    """The lists in exact form, refusing a list no tool uses and any loose entry."""
+    kinds = {a.trusted_list: a.kind for t in agent.tools for a in t.args if a.trusted_list}
+    if unknown := set(lists) - set(kinds):
+        raise PolicyError(f"no tool uses these trusted lists: {sorted(unknown)}")
+    try:
+        return {name: [parse_entry(kinds[name], v) for v in values] for name, values in lists.items()}
+    except DestinationError as error:
+        raise PolicyError(f"a trusted list has an entry that is {error}") from error
+
+
 def rules_for(agent: Agent, control_ids: list[str]) -> list[Rule]:
     """One rule per tool. A control aimed at a label covers every confirmed tool with it."""
     return [Rule(id=c.id, tool=t.id, when=c.condition, action=c.action, reason=c.reason)
@@ -35,15 +47,21 @@ def rules_for(agent: Agent, control_ids: list[str]) -> list[Rule]:
             if (t.id == c.tool if c.tool else t.confirmed and t.has(c.label))]
 
 
+def strictest_rule(rules: list[Rule], tool_id: str, tainted: bool, private_loaded: bool,
+                   trusted: dict[str, bool]) -> Rule | None:
+    matching = [r for r in rules
+                if r.tool == tool_id and parse_condition(r.when).holds(tainted, private_loaded, trusted)]
+    return max(matching, key=lambda r: STRICTNESS.index(r.action), default=None)
+
+
 def decide(agent: Agent, rules: list[Rule], tool_id: str, tainted: bool, private_loaded: bool,
            trusted: dict[str, bool]) -> Action:
     """The strictest matching rule wins. A tool without confirmed labels is blocked."""
     tool = agent.tool(tool_id)
     if tool is None or not tool.confirmed:
         return Action.BLOCK
-    matching = [r.action for r in rules
-                if r.tool == tool_id and parse_condition(r.when).holds(tainted, private_loaded, trusted)]
-    return max(matching, key=STRICTNESS.index, default=Action.ALLOW)
+    rule = strictest_rule(rules, tool_id, tainted, private_loaded, trusted)
+    return rule.action if rule else Action.ALLOW
 
 
 def _scalar(text: str) -> str:
@@ -61,6 +79,12 @@ def policy_yaml(agent: Agent, control_ids: list[str]) -> str:
              "default: allow              # tools with confirmed labels only",
              "unlabelled_tools: block"]
     rules = rules_for(agent, control_ids)
+    if names := dict.fromkeys(a.trusted_list for t in agent.tools for a in t.args if a.trusted_list):
+        lines.append("trusted_lists:              # set by a person, never from tool results")
+        for name in names:
+            values = agent.trusted_lists.get(name, [])
+            lines.append(f"  {name}:" if values else f"  {name}: []")
+            lines += [f"    - {_scalar(v)}" for v in values]
     lines.append("rules:" if rules else "rules: []")
     for r in rules:
         lines += [f"  - id: {_scalar(r.id)}",
@@ -72,11 +96,19 @@ def policy_yaml(agent: Agent, control_ids: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load_policy(text: str, agent: Agent) -> list[Rule]:
+def read_policy(text: str, agent: Agent) -> Policy:
     """Read a policy file, refusing anything unknown."""
     policy = Policy.model_validate(yaml.safe_load(text))
     if policy.agent != agent.id:
         raise PolicyError(f"this policy is for {policy.agent}, not {agent.id}")
     for rule in policy.rules:
         check_rule(agent, rule)
-    return policy.rules
+    policy.trusted_lists = exact_lists(agent, policy.trusted_lists)
+    used = {c.trusted_list for r in policy.rules for c in parse_condition(r.when).lists}
+    if missing := used - set(policy.trusted_lists):
+        raise PolicyError(f"rules use trusted lists the policy does not set: {sorted(missing)}")
+    return policy
+
+
+def load_policy(text: str, agent: Agent) -> list[Rule]:
+    return read_policy(text, agent).rules

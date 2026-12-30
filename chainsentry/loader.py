@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from .conditions import parse_list_check
 from .models import Agent
-from .policy import check_against_tool, check_rule, rules_for
+from .policy import check_against_tool, check_rule, exact_lists, rules_for
 
 
 class AgentError(ValueError):
@@ -22,7 +22,8 @@ def load_agent(folder: str | Path) -> Agent:
         tools = read("tools")
         agent = Agent(id=tools["agent"], tools=tools["tools"],
                       workflows=read("workflows")["workflows"],
-                      controls=read("controls")["controls"], risk=read("risk")["risk"])
+                      controls=read("controls")["controls"], risk=read("risk")["risk"],
+                      trusted_lists=read("trusted_lists")["trusted_lists"])
         _check(agent)
     except (OSError, yaml.YAMLError, KeyError, TypeError, ValidationError, ValueError) as error:
         raise AgentError(f"cannot load agent from {folder}: {error}") from error
@@ -34,6 +35,7 @@ def _check(agent: Agent) -> None:
         ids = [item.id for item in kind]
         if len(ids) != len(set(ids)):
             raise AgentError(f"duplicate id in {ids}")
+    exact_lists(agent, agent.trusted_lists)
     known = {t.id for t in agent.tools}
     used = [*agent.risk, *(c.tool for c in agent.controls if c.tool),
             *(s.tool for w in agent.workflows for s in w.steps)]

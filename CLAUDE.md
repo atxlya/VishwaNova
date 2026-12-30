@@ -8,6 +8,7 @@ numbers: `docs/worked_example.py`.
 
     python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"   # set up
     .venv/bin/python -m chainsentry examples/office_assistant        # run
+    .venv/bin/python -m replay examples/office_assistant             # before-and-after replay
     .venv/bin/pytest                                                 # test
 
 ## Rules
@@ -22,5 +23,9 @@ numbers: `docs/worked_example.py`.
 
 ## Where things are
 
-- `chainsentry/`: the engine. It must not contain any tool names.
+- `chainsentry/`: the engine. It must not contain any tool names. `gateway.py` checks every
+  live call; `destinations.py` reads addresses exactly.
+- `replay/`: fake tools, the scripted agent and the runner. Not part of the engine.
 - `examples/office_assistant/`: the agent as data. Risk scores and costs there are hand-set.
+  `trusted_lists.yaml` is set by a person and never filled from tool results.
+  `replay.yaml` is the made-up world and the attacker's calls.

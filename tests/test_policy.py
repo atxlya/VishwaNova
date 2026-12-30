@@ -5,7 +5,7 @@ from pydantic import ValidationError
 from chainsentry.conditions import ConditionError
 from chainsentry.models import Action
 from chainsentry.paths import open_paths, reachable_harms
-from chainsentry.policy import PolicyError, decide, load_policy, policy_yaml, rules_for
+from chainsentry.policy import PolicyError, decide, load_policy, policy_yaml, read_policy, rules_for
 
 PDF_POLICY = """
 version: 1
@@ -35,8 +35,9 @@ def strip_reasons(data):
     return data
 
 
-def test_policy_matches_the_pdf_example_apart_from_extra_reasons(agent):
+def test_policy_matches_the_pdf_example_apart_from_reasons_and_lists(agent):
     got = yaml.safe_load(policy_yaml(agent, ["C2", "C5", "C7"]))
+    assert set(got.pop("trusted_lists")) == {"known_contacts", "approved_domains"}
     assert got["rules"][0]["reason"] == "Stops private data going to strangers"
     assert strip_reasons(got) == strip_reasons(yaml.safe_load(PDF_POLICY))
 
@@ -79,3 +80,34 @@ def test_strictest_action_wins(agent):
 
 def test_unknown_tools_are_blocked(agent):
     assert decide(agent, [], "never_heard_of_it", False, False, {}) == Action.BLOCK
+
+
+def test_every_policy_carries_the_person_set_lists(agent):
+    for controls in ([], ["C5"], ["C2", "C5", "C7"]):
+        assert yaml.safe_load(policy_yaml(agent, controls))["trusted_lists"] == agent.trusted_lists
+
+
+def test_lists_are_read_back_in_exact_form(agent):
+    text = policy_yaml(agent, ["C2"]).replace("alice@company.com", "alice@COMPANY.com")
+    assert "alice@company.com" in read_policy(text, agent).trusted_lists["known_contacts"]
+
+
+@pytest.mark.parametrize("lists", [
+    {},
+    {"known_contacts": ["*@company.com"]},
+    {"known_contacts": ["company.com"]},
+    {"known_contacts": [], "no_such_list": []},
+])
+def test_missing_or_loose_lists_are_refused(agent, lists):
+    data = yaml.safe_load(policy_yaml(agent, ["C2"]))
+    data["trusted_lists"] = lists
+    with pytest.raises(PolicyError):
+        read_policy(yaml.safe_dump(data), agent)
+
+
+def test_a_list_nobody_filled_in_trusts_nobody(edited):
+    def rename(data):
+        del data["trusted_lists"]["known_contacts"]
+
+    text = policy_yaml(edited(trusted_lists=rename), ["C2"])
+    assert yaml.safe_load(text)["trusted_lists"]["known_contacts"] == []
