@@ -30,8 +30,11 @@ the real gateway code. We do not claim that the agent is secure.
 
 ## What was not tested
 
-- **No live LLM.** The attacker is a script that obeys any text it reads. That is the worst case for
-  obeying, but it only makes the calls written for it. It does not invent new attacks.
+- **A real model being fooled.** The scripted attacker obeys any text it reads. We also ran one real
+  model, against one email. It never tried to leak the file, so that test did not exercise the gateway.
+  In a separate "assumed hijack" test, where the user message itself asks for the leak, the gateway was
+  exercised. Counts, model and date are in [docs/live_results.md](docs/live_results.md). A few runs of one
+  model and one wording do not show what another model or email would do.
 - **No AgentDojo or other benchmark.** The PDF plans this; it has not been run.
 - **No MCP proxy.** The PDF describes the gateway as one. Today it is a Python class that the replay
   calls directly. It has not been put in front of real tools.
