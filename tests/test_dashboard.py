@@ -163,3 +163,21 @@ def test_each_path_has_a_short_label_and_the_whole_sentence(client):
     story = next(p for p in paths if p["steps"] == ["read_inbox", "read_file", "send_email"])
     assert story["label"] == "Email steals a file"
     assert all(len(p["label"]) < len(p["explanation"]) and not [t for t in tools if t in p["label"]] for p in paths)
+
+
+def test_a_change_to_an_agent_with_damaged_files_is_refused_and_not_a_crash(tmp_path):
+    page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path), raise_server_exceptions=False)
+    tools = json.dumps([{"name": "read_file"}])
+    assert page.post("/api/agents", json={"name": "a", "definitions": tools}).status_code == 200
+    (tmp_path / "a" / "tools.yaml").write_text("{broken")
+    for answer in (page.patch("/api/agents/a/labels", json={"tool": "read_file", "labels": []}),
+                   page.post("/api/agents/a/workflows", json={"name": "Read", "steps": [{"tool": "read_file"}]}),
+                   page.post("/api/agents/a/tools", json={"definitions": json.dumps([{"name": "other"}])})):
+        assert answer.status_code == 409 and "cannot be read" in answer.json()["detail"]
+
+
+def test_text_that_is_not_valid_unicode_is_refused_and_not_a_crash(tmp_path):
+    page = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path), raise_server_exceptions=False)
+    answer = page.post("/api/agents/a/workflows", content=b'{"name": "\\ud800", "steps": [{"tool": "read_file"}]}',
+                       headers={"Content-Type": "application/json"})
+    assert answer.status_code == 422 and answer.json()["detail"]

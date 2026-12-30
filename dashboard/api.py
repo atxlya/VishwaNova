@@ -19,6 +19,7 @@ from urllib.parse import unquote
 
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -125,6 +126,15 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
     @app.exception_handler(DefinitionError)
     async def refused(_request: Request, error: Exception):
         return JSONResponse({"detail": str(error)}, 400)
+
+    @app.exception_handler(AgentError)
+    async def damaged(_request: Request, error: AgentError):
+        return JSONResponse({"detail": f"This agent's files cannot be read. {error}"}, 409)
+
+    @app.exception_handler(RequestValidationError)
+    async def not_valid(_request: Request, error: RequestValidationError):
+        # Without what was sent: text that is not valid Unicode cannot be sent back.
+        return JSONResponse({"detail": [{"loc": e["loc"], "msg": e["msg"]} for e in error.errors()]}, 422)
 
     def find(agent_id: str | None) -> tuple[Agent, ImportRecord | None]:
         if agent_id in built_in:

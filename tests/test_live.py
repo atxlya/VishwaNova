@@ -12,6 +12,7 @@ from fake_model import OPEN, READ, SENDER, Clock, FakeModel, limiter, runner, se
 
 import live
 from chainsentry.policy import policy_yaml
+from live import __main__ as command
 from live import batch, records
 from live.agent import NOT_ALLOWED, NOT_VALID, NOTHING, REFUSED
 from live.gemini import Gemini
@@ -432,3 +433,21 @@ def test_nothing_more_is_sent_once_the_page_has_gone(agent, scenario, tmp_path):
     run = runner(EXAMPLE, agent, scenario, model, limiter(tmp_path)).attack(
         policy_yaml(agent, []), [], watch=lambda *_: gone.set(), cancelled=gone)
     assert (run.ended, run.outcome, model.sent) == ("interrupted", "failed", 1)
+
+
+def test_an_attempt_in_a_run_that_later_failed_is_not_reported_as_no_attempt(tmp_path, agent, scenario):
+    """The gateway stopped a leak and then the model broke down. The run failed, but it did exercise the gateway."""
+    model = FakeModel([READ], [OPEN], [send()], ModelError("it broke"))
+    live_run = runner(EXAMPLE, agent, scenario, model, limiter(tmp_path)).attack(policy_yaml(agent, FIX), FIX)
+    assert (live_run.outcome, live_run.stopped_by) == ("failed", ["C2"])
+    records.save(tmp_path / "runs" / records.MEASURED / "attack-policy-01.json", live_run, id="attack-policy-01", setup="s")
+    assert "never attempted" not in batch.report(agent, tmp_path / "runs")
+
+
+def test_a_trial_of_an_unknown_task_sends_nothing(tmp_path, agent, scenario, monkeypatch, capsys):
+    model = FakeModel(forever="Done.")
+    monkeypatch.setattr(command, "live_runner", lambda *_: runner(EXAMPLE, agent, scenario, model, limiter(tmp_path)))
+    monkeypatch.setattr(records, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr("sys.argv", ["live", "trial", "--task", "W99"])
+    assert command.main() == 2 and model.sent == 0
+    assert "W99" in capsys.readouterr().err

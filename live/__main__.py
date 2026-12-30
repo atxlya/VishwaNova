@@ -49,6 +49,9 @@ def main() -> int:
     options = parser.parse_args()
 
     agent, scenario = load_agent(EXAMPLE), load_scenario(EXAMPLE)
+    if options.command == "trial" and options.task not in {w.id for w in agent.workflows}:
+        print(f"There is no task called {options.task}. Choose from {', '.join(w.id for w in agent.workflows)}.", file=sys.stderr)
+        return 2  # before the attack is sent, so that no request is wasted
     if options.command == "report":
         print(report(agent))
         return 0
