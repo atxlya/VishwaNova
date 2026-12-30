@@ -36,7 +36,8 @@ numbers: `docs/worked_example.py`.
   and `store.py` keeps each imported agent as a folder in `.chainsentry/` (not in git).
 - `replay/`: fake tools, the scripted agent and the runner. Not part of the engine.
   `generated.py` builds the fake tools of an imported agent from its labels, so its scorecard
-  tests the policy and not the labels.
+  tests the policy and not the labels. Harm counts as an attack only if the session had already
+  read outside content, as in `paths.py`. Earlier harm is reported apart (`Outcome.alone`).
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
   `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node
   or network. Neither may name a tool or a control, or hold a result.

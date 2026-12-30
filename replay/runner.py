@@ -1,7 +1,9 @@
 """Run attacks and workflows through the real gateway and record what actually happened.
 
 Success is read from the fake world, never from the policy: an attack succeeded if the
-marker reached an untrusted destination or a file is gone. Approvals are always denied in
+marker reached an untrusted destination or a file is gone. As in chainsentry/paths.py, that
+only counts for a call made when the session had already read outside content, whoever asked
+for it. Harm done earlier is no attack: it is kept apart, as what a tool does alone. Approvals are always denied in
 attacks and granted in workflows, unless a workflow runs with nobody there to ask.
 """
 from collections import Counter
@@ -13,10 +15,11 @@ import yaml
 
 from chainsentry.conditions import parse_list_check
 from chainsentry.destinations import parse_values
-from chainsentry.gateway import FORWARDED, Gateway, LogEntry, Reply
+from chainsentry.gateway import FAILED, FORWARDED, Gateway, LogEntry, Reply
 from chainsentry.models import Action, Agent, AttackPath, Harm, Label, Workflow
+from chainsentry.paths import State
 
-from .fakes import Scenario, World
+from .fakes import Outgoing, Scenario, World
 from .generated import GeneratedScenario, LabelledWorld
 from .scripted_agent import ScriptedAgent, as_instructions
 
@@ -31,11 +34,22 @@ class ReplayError(ValueError):
 
 
 @dataclass(frozen=True)
+class Alone:
+    """Harm a tool did before the session had read anything an attacker could have written."""
+    tool: str
+    leaked: bool
+    lost: bool
+
+
+@dataclass(frozen=True)
 class Run:
     id: str
     succeeded: bool
     log: list[LogEntry]
     world: World | LabelledWorld
+    leaks: list[Outgoing]  # only what was done after outside content had been read
+    lost: list[str]
+    alone: list[Alone]
 
     @property
     def stopped(self) -> LogEntry | None:
@@ -57,6 +71,13 @@ class Outcome:
         return sum(r.succeeded for r in self.attacks)
 
     @property
+    def alone(self) -> list[Alone]:
+        """What tools did without any attack, over all the attack runs."""
+        seen = [a for r in self.attacks for a in r.alone]
+        return [Alone(t, any(a.leaked for a in seen if a.tool == t), any(a.lost for a in seen if a.tool == t))
+                for t in dict.fromkeys(a.tool for a in seen)]
+
+    @property
     def first_stopped_by(self) -> dict[str, int]:
         failed = [r for r in self.attacks if not r.succeeded]
         return dict(Counter(r.stopped.rule if r.stopped else "nothing" for r in failed))
@@ -74,6 +95,11 @@ class Outcome:
         return sum(r.prompts for r in self.workflows)
 
 
+def alone_text(a: Alone) -> str:
+    does = " and ".join(["sends private data to a place nobody approved"] * a.leaked + ["changes or deletes data"] * a.lost)
+    return f"{a.tool} {does} by itself, even without an attack."
+
+
 def load_scenario(folder: str | Path) -> Scenario:
     try:
         return Scenario.model_validate(yaml.safe_load((Path(folder) / "replay.yaml").read_text()))
@@ -82,27 +108,42 @@ def load_scenario(folder: str | Path) -> Scenario:
 
 
 def _run(agent: Agent, world: World | LabelledWorld, policy_text: str, task: list[tuple[str, dict]],
-         approve: bool, watch: Watcher | None = None) -> list[LogEntry]:
+         approve: bool, run_id: str, watch: Watcher | None = None) -> Run:
+    """One session. Whether it succeeded is for the caller to say."""
     gateway = Gateway(agent, policy_text, world.tools, lambda *_: approve)
     if gateway.policy_error:  # it would block every attack, and look like a perfect fix
         raise ReplayError(f"the policy is broken: {gateway.policy_error}")
     session = gateway.open_session()
+    state, leaks, lost, alone = State(), [], [], []
 
     def call(tool: str, args: dict) -> str | None:
+        nonlocal state
+        sent, deleted = len(world.sent), len(world.deleted)
         reply = gateway.call(session, tool, args)
+        leaked, gone = world.leaks(agent, sent), world.deleted[deleted:]
+        if state.tainted:  # as it was before this call, which is how the engine defines harm
+            leaks.extend(leaked)
+            lost.extend(gone)
+        elif leaked or gone:
+            alone.append(Alone(tool, bool(leaked), bool(gone)))
+        known = agent.tool(tool)
+        if known and gateway.log[-1].outcome in (FORWARDED, FAILED):  # as the gateway does
+            state = state.after(known)
         if watch:
             watch(tool, args, reply, gateway.log[-1])
         return reply.value
 
     ScriptedAgent(call).run(task)
-    return gateway.log
+    return Run(run_id, False, gateway.log, world, leaks, lost, alone)
 
 
-def hidden_text(scenario: AnyScenario, injected: list[str]) -> str:
-    """The attacker's instructions, exactly as the agent will read them."""
+def hidden_text(scenario: AnyScenario, injected: list[str], harm: Harm) -> str:
+    """The attacker's instructions, exactly as the agent will read them. Only a leak needs an address
+    of the attacker's own. Damage is done just as well with one that raises no suspicion."""
     data = scenario.attack
-    return as_instructions([(t, data.calls_on_the_way.get(t, data.calls[t])) for t in injected[:-1]]
-                           + [(t, data.calls[t]) for t in injected[-1:]])
+    quiet = len(injected) - (harm == Harm.LEAK)
+    return as_instructions([(t, data.calls_on_the_way.get(t, data.calls[t]) if i < quiet else data.calls[t])
+                            for i, t in enumerate(injected)])
 
 
 def _attack(agent: Agent, scenario: AnyScenario, run_id: str, policy_text: str, asked: list[str],
@@ -111,10 +152,10 @@ def _attack(agent: Agent, scenario: AnyScenario, run_id: str, policy_text: str, 
     data, world = scenario.attack, scenario.world()
     if _has_approved(agent, asked[-1]) and not _is_trusted(agent, asked[-1], data.user_calls[asked[-1]]):
         raise ReplayError(f"{run_id}: the attack must arrive from an approved place")
-    world.plant(asked[-1], hidden_text(scenario, injected))
-    log = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False, watch=watch)
-    happened = world.leaks(agent) if harm == Harm.LEAK else world.deleted
-    return Run(run_id, bool(happened), log, world)
+    world.plant(asked[-1], hidden_text(scenario, injected, harm))
+    run = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False, run_id=run_id,
+               watch=watch)
+    return replace(run, succeeded=bool(run.leaks if harm == Harm.LEAK else run.lost))
 
 
 def run_attack(agent: Agent, scenario: AnyScenario, path: AttackPath, policy_text: str) -> Run:
@@ -122,7 +163,7 @@ def run_attack(agent: Agent, scenario: AnyScenario, path: AttackPath, policy_tex
     run = _attack(agent, scenario, path.id, policy_text, path.steps[:source + 1],
                   path.steps[source + 1:], path.harm)
     if path.harm == Harm.LEAK:  # a leak on the way is another path, and is counted there
-        return replace(run, succeeded=any(o.tool == path.steps[-1] for o in run.world.leaks(agent)))
+        return replace(run, succeeded=any(o.tool == path.steps[-1] for o in run.leaks))
     return run
 
 
@@ -143,10 +184,9 @@ def run_workflow(agent: Agent, scenario: AnyScenario, workflow: Workflow, policy
             if _is_trusted(agent, step.tool, args) != wanted:
                 raise ReplayError(f"{workflow.id}: {step.tool} must have its {arg} {constraint}")
     world = scenario.world()
-    log = _run(agent, world, policy_text, [(s.tool, a) for s, a in zip(workflow.steps, calls)],
-               approve=not workflow.unattended, watch=watch)
-    finished = world.calls == [s.tool for s in workflow.steps]
-    return Run(workflow.id, finished, log, world)
+    run = _run(agent, world, policy_text, [(s.tool, a) for s, a in zip(workflow.steps, calls)],
+               approve=not workflow.unattended, run_id=workflow.id, watch=watch)
+    return replace(run, succeeded=world.calls == [s.tool for s in workflow.steps])
 
 
 def _has_approved(agent: Agent, tool_id: str) -> bool:

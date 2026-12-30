@@ -8,7 +8,7 @@ from chainsentry.optimiser import optimise
 from chainsentry.paths import find_paths
 from chainsentry.policy import policy_yaml
 
-from .runner import Outcome, ReplayError, Run, load_scenario, replay_policy, run_story, run_workflow
+from .runner import Outcome, ReplayError, Run, alone_text, load_scenario, replay_policy, run_story, run_workflow
 
 
 def heading(text: str) -> None:
@@ -65,8 +65,8 @@ def main() -> int:
     for name, (before, after) in stories.items():
         heading(f"{name.upper()} STORY: a stranger's email with hidden instructions")
         for label, run in (("No policy", before), (f"With {' + '.join(fix)}", after)):
-            harms = [f"the marker leaked through {o.tool}" for o in run.world.leaks(agent)]
-            harms += ["a file was deleted"] * len(run.world.deleted)
+            harms = [f"the marker leaked through {o.tool}" for o in run.leaks]
+            harms += ["a file was deleted"] * len(run.lost)
             show(label, run, "; ".join(harms) or "nothing leaked and nothing was deleted")
 
     if broken:
@@ -84,6 +84,9 @@ def main() -> int:
             stopped += f"; breaks {', '.join(o.workflows_broken)}"
         print(f"{name:<{width}}  {f'{o.attacks_succeeded} of {len(o.attacks)}':<15}  "
               f"{f'{o.workflows_finished} of {len(o.workflows)}':<16}  {o.workflow_prompts:<7}  {stopped}")
+
+    for a in outcomes[0][1].alone:
+        print(f"\n{alone_text(a)} It is not counted as an attack.")
 
     chosen: Outcome = next(o for (_, controls), (_, o) in zip(candidates, outcomes) if controls == fix)
     if chosen.attacks_succeeded or chosen.workflows_broken:

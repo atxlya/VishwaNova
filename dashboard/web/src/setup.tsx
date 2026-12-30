@@ -23,7 +23,11 @@ export function ImportForm({ url, named, done }: { url: string; named: boolean; 
   const start = (e: FormEvent) => {
     e.preventDefault()
     setAsked(true)
-    if (!missing && !running) void send(url, 'POST', { name, ...(from === 'file' ? { definitions: text } : { url: server }) }, done)
+    if (missing) {
+      const field = named && !name.trim() ? 'agent-name' : from === 'file' ? 'definitions' : 'server'
+      return (e.currentTarget as HTMLFormElement).querySelector<HTMLElement>(`[name=${field}]`)?.focus()
+    }
+    if (!running) void send(url, 'POST', { name, ...(from === 'file' ? { definitions: text } : { url: server }) }, done)
   }
   return (
     <form className="import" onSubmit={start}>
@@ -87,11 +91,14 @@ export function ImportView({ bar, labelsBy, done }: { bar: ReactNode; labelsBy: 
 
 // Label review
 
-type Draft = { labels: Label[]; places: Destination }
+type Draft = { labels: Label[]; places: Destination; answered: Label[] }
 const draftOf = (tool: Tool): Draft => ({
+  answered: [],
   labels: tool.labels,
   places: (tool.label_status === 'confirmed' ? tool.destination : tool.suggested_destination) ?? { args: [], kind: 'email' },
 })
+/** The labels nothing was found about. The person must say yes or no before the tool can be confirmed. */
+const questions = (t: Tool) => (t.label_status === 'confirmed' ? [] : t.suggestions.filter((s) => s.unsure).map((s) => s.label))
 /** Changes when a tool is imported again, so an old choice is never shown for a new definition. */
 const versionOf = (t: Tool) => `${t.id} ${t.label_status} ${t.description}`
 const flip = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item])
@@ -119,8 +126,10 @@ export function SetupView(props: {
 
   const tool = 'tool' in place ? info.tools.find((t) => t.id === place.tool) : undefined
   const draft = tool && (drafts[versionOf(tool)] ?? draftOf(tool))
+  const unanswered = tool && draft ? questions(tool).filter((l) => !draft.answered.includes(l)).length : 0
   const confirm = () => {
     if (!tool || !draft || running) return
+    if (unanswered) return document.querySelector<HTMLElement>('.question:not(:has(:checked)) input')?.focus()
     setFailed(tool.id)
     void send(`/api/agents/${info.id}/labels`, 'PATCH', {
       tool: tool.id, labels: draft.labels,
@@ -134,7 +143,7 @@ export function SetupView(props: {
   }
   const same = tool && draft && tool.label_status === 'confirmed' && JSON.stringify(draft) === JSON.stringify(draftOf(tool))
   const main = tool && draft && !same
-    ? { name: running ? 'Saving…' : `Confirm ${draft.labels.length ? plural(draft.labels.length, 'label') : 'no labels'}`, act: confirm }
+    ? { name: running ? 'Saving…' : unanswered ? `Answer ${plural(unanswered, 'question')}` : `Confirm ${draft.labels.length ? plural(draft.labels.length, 'label') : 'no labels'}`, act: confirm }
     : waiting.length ? { name: 'Next tool', act: () => go({ tool: waiting[0].id }) } : { name: 'Open control room', act: open }
 
   const sections: { id: Section; name: string; state: string; title: string; lead: string }[] = [
@@ -219,6 +228,29 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
         <legend>What can this tool do? Tick all that apply.</legend>
         {ALL.map((label) => {
           const s = tool.suggestions.find((x) => x.label === label)!
+          if (questions(tool).includes(label)) {
+            const answer = (yes: boolean) => change({
+              ...draft, answered: [...new Set([...draft.answered, label])],
+              labels: yes ? [...new Set([...labels, label])] : labels.filter((l) => l !== label),
+            })
+            return (
+              <fieldset key={label} className="judgement question">
+                <legend className="unseen">{LABELS[label].name}</legend>
+                <span>
+                  <b>{LABELS[label].name}?</b>
+                  <span>{LABELS[label].meaning}</span>
+                  <span className="suggested"><b>You decide.</b> {s.reason}</span>
+                  <span className="answers">{[true, false].map((yes) => (
+                    <label key={String(yes)} className="tick">
+                      <input type="radio" name={`answer-${label}`} onChange={() => answer(yes)}
+                        checked={draft.answered.includes(label) && labels.includes(label) === yes} />
+                      <span>{yes ? 'Yes' : 'No'}</span>
+                    </label>
+                  ))}</span>
+                </span>
+              </fieldset>
+            )
+          }
           return (
             <label key={label} className="judgement">
               <input type="checkbox" checked={labels.includes(label)} onChange={() => change({ ...draft, labels: flip(labels, label) })} />

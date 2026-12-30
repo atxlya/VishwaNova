@@ -8,7 +8,7 @@ export type Tool = {
   labels: Label[]
   label_status: string
   // Only for an imported agent
-  suggestions: { label: Label; suggested: boolean; confidence: number; reason: string }[]
+  suggestions: { label: Label; suggested: boolean; confidence: number; reason: string; unsure: boolean }[]
   suggested_by: string
   warning: string | null
   new: boolean
@@ -57,6 +57,7 @@ export type Option = {
   paths_closed: number
   paths_total: number
   stops: Record<string, Decision & { step: number }>
+  alone: string[] // harm that tools do when nobody attacks
   policy: string
 }
 export type Conflicts = {
@@ -107,6 +108,7 @@ type Totals = {
   workflows: number
   approvals: number
   approvals_in_attacks: number
+  alone: string[]
 }
 export type Scores = { runs: number; generated: boolean; before: Totals; after: Totals }
 

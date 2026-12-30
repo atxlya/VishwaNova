@@ -17,13 +17,19 @@ export const ToolName = ({ id }: { id: string }) => (
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>
 
-export function Controls({ controls, fired }: { controls: Control[]; fired?: string }) {
+/** Harm that is no attack, so no score counts it. */
+export const Alone = ({ lines }: { lines: string[] }) => lines.length > 0 && (
+  <div className="alone"><b>Not counted as an attack</b>{lines.map((l) => <p key={l}>{l}</p>)}</div>
+)
+
+export function Controls({ controls, fired, culprits = [], short = false }: { controls: Control[]; fired?: string; culprits?: string[]; short?: boolean }) {
   return (
     <ul className="controls">
       {controls.map((c) => (
         <li key={c.id} className={c.id === fired ? 'fired' : undefined}>
           <Tag>{c.id}</Tag>
-          <span>{c.plain}{c.id === fired && <b> This rule stopped the attack.</b>}</span>
+          <span>{short ? c.name : c.plain}{short && culprits.includes(c.id) && '.'}{c.id === fired && <b> This rule stopped the attack.</b>}
+            {culprits.includes(c.id) && <b> This is what breaks it.</b>}</span>
         </li>
       ))}
     </ul>

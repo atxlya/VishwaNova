@@ -3,6 +3,7 @@
 A tool's name, description and hints were written by its author, who may be the attacker. So
 they are only ever searched for signs of RISK. Nothing in them can lower a suggestion:
   - calling itself safe or read-only adds nothing;
+  - if nothing shows whether a label applies, it is an open question that a person must answer;
   - text that tries to influence the review makes ChainSentry assume the worst;
   - Claude may add a label the rules missed, but cannot remove one that they found.
 The confidences are hand-set: they rank what to look at first, and are not measured.
@@ -26,6 +27,7 @@ class LabelSuggestion(Data):
     suggested: bool
     confidence: float
     reason: str
+    unsure: bool = False  # nothing was found either way, so a person has to answer yes or no
 
 
 class ToolSuggestion(Data):
@@ -119,9 +121,11 @@ def suggest_by_rules(tool: ToolDefinition) -> ToolSuggestion:
     if tool.hints.get("open_world"):
         sign(Label.UNTRUSTED_SOURCE, 0.6, "Its server says it deals with the outside world.")
 
+    unsure: dict[Label, str] = {}
     if not signs and not steering and fetches:
-        for label in (Label.UNTRUSTED_SOURCE, Label.PRIVATE_DATA):
-            sign(label, 0.3, "It returns something, and nothing here says who wrote it or who may see it.")
+        # Ticking these would be a guess, and so would leaving them out.
+        unsure = {Label.UNTRUSTED_SOURCE: "It returns something, and no clear sign shows who can write it.",
+                  Label.PRIVATE_DATA: "It returns something, and no clear sign shows who may see it."}
     elif steering or not signs:
         why = (WARNING if steering else "Nothing here says what it does.") + " Assume the worst until you have checked."
         for label in Label:
@@ -135,6 +139,8 @@ def suggest_by_rules(tool: ToolDefinition) -> ToolSuggestion:
     return ToolSuggestion(warning=WARNING if steering else None, labels=[
         LabelSuggestion(label=label, suggested=True, confidence=signs[label][0], reason=signs[label][1])
         if label in signs else
+        LabelSuggestion(label=label, suggested=False, confidence=0.3, reason=unsure[label], unsure=True)
+        if label in unsure else
         LabelSuggestion(label=label, suggested=False, confidence=0.6, reason=absent(label))
         for label in Label])
 

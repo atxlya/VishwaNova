@@ -1,32 +1,16 @@
 /** The two side panels: what the agent has and how it can be attacked, and the story as it unfolds. */
 import { useEffect, useRef, useState } from 'react'
 import {
-  type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan, useAgentUrl,
+  type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan,
 } from './api'
-import { Controls, Empty, LABELS, plural, Tag, ToolName, verdict } from './parts'
+import { Alone, Controls, Empty, plural, Tag, verdict } from './parts'
 import { breach, closedBy, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 export const clock = (at: Date) => time.format(at)
 
-export function ToolsPanel({ info }: { info: AgentInfo }) {
-  return (
-    <section className="panel tools" aria-labelledby="tools-title">
-      <header><h2 id="tools-title">Tools</h2><span>{info.tools.length}, labels confirmed</span></header>
-      <ul tabIndex={0} aria-label="Tools and labels">
-        {info.tools.map((t) => (
-          <li key={t.id} title={t.description}>
-            <ToolName id={t.id} />
-            <span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-export function PathsPanel({ analysis, applied, shown, choose }: {
-  analysis: Analysis | null; applied: Option | undefined; shown: string | null; choose: (id: string) => void
+export function PathsPanel({ info, analysis, applied, shown, choose }: {
+  info: AgentInfo; analysis: Analysis | null; applied: Option | undefined; shown: string | null; choose: (id: string) => void
 }) {
   const [onlyNew, setOnlyNew] = useState(false)
   const fresh = analysis?.paths.filter((p) => p.new).length ?? 0
@@ -37,6 +21,7 @@ export function PathsPanel({ analysis, applied, shown, choose }: {
   return (
     <section className="panel paths" aria-labelledby="paths-title">
       <header><h2 id="paths-title">Attack paths</h2>{analysis && <span>{analysis.paths.length}, worst first</span>}</header>
+      <p className="tools-line">{plural(info.tools.length, 'tool')}, labels confirmed</p>
       {!analysis ? <Empty>Not searched yet. Find paths lists every way in.</Empty>
         : !analysis.paths.length ? <Empty>No attack path exists with the confirmed labels.</Empty> : (
           <>
@@ -82,8 +67,9 @@ const TABS: { id: Tab; name: string }[] = [
 export function StoryPanel(props: {
   tab: Tab; setTab: (tab: Tab) => void; info: AgentInfo; attack: Run | undefined; replay: Run | undefined; tasks: Run | undefined
   plan: Plan | null; option: Option | undefined; applied: Option | undefined; choose: (id: string) => void; setup: () => void
+  compare: () => void; viewFile: () => void; policyUrl: string
 }) {
-  const { tab, setTab, info, attack, replay, tasks, plan, option, applied, choose, setup } = props
+  const { tab, setTab, info, attack, replay, tasks, plan, option, applied, choose, setup, compare, viewFile, policyUrl } = props
   const move = (by: number) => {
     const next = TABS[(TABS.findIndex((t) => t.id === tab) + by + TABS.length) % TABS.length]
     setTab(next.id)
@@ -102,8 +88,8 @@ export function StoryPanel(props: {
       </div>
       <div className="story-body" id="story-body" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} key={tab}>
         {tab === 'attack' && <AttackPanel run={replay ?? attack} info={info} />}
-        {tab === 'fix' && <FixPanel plan={plan} option={option} choose={choose} setup={setup} />}
-        {tab === 'policy' && <PolicyPanel applied={applied} replay={replay} />}
+        {tab === 'fix' && <FixPanel plan={plan} option={option} choose={choose} setup={setup} compare={compare} />}
+        {tab === 'policy' && <PolicyPanel applied={applied} replay={replay} viewFile={viewFile} url={policyUrl} />}
         {tab === 'tasks' && <TasksPanel info={info} run={tasks} />}
       </div>
     </section>
@@ -159,8 +145,8 @@ function AttackPanel({ run, info }: { run: Run | undefined; info: AgentInfo }) {
 /** The controls in one option that the other lacks. Later options swap one or two, so only the swap is shown. */
 const swapped = (a: Option, b: Option) => a.controls.filter((c) => !b.controls.some((d) => d.id === c.id))
 
-function FixPanel({ plan, option, choose, setup }: {
-  plan: Plan | null; option: Option | undefined; choose: (id: string) => void; setup: () => void
+function FixPanel({ plan, option, choose, setup, compare }: {
+  plan: Plan | null; option: Option | undefined; choose: (id: string) => void; setup: () => void; compare: () => void
 }) {
   if (!plan) return <Empty>Find fix compares sets of controls, cheapest first, and rejects any that breaks a normal task.</Empty>
   if (plan.conflicts) return <NoFix conflicts={plan.conflicts} setup={setup} />
@@ -178,6 +164,7 @@ function FixPanel({ plan, option, choose, setup }: {
   )
   return (
     <>
+      <button className="quiet" onClick={compare}>Show the comparison</button>
       {!plan.exact && <p className="message-line" role="status">This agent is too large to try every combination. These fixes are low-cost, not proven cheapest.</p>}
       {cheaper.length > 0 && <h3 className="lead">{cheaper.length === 1 ? 'A cheaper fix breaks normal work' : 'Cheaper fixes break normal work'}</h3>}
       {cheaper.map(rejected)}
@@ -238,19 +225,18 @@ function NoFix({ conflicts, setup }: { conflicts: Conflicts; setup: () => void }
   )
 }
 
-function PolicyPanel({ applied, replay }: { applied: Option | undefined; replay: Run | undefined }) {
-  const url = useAgentUrl(`/api/options/${applied?.id}/policy`)
+function PolicyPanel({ applied, replay, viewFile, url }: { applied: Option | undefined; replay: Run | undefined; viewFile: () => void; url: string }) {
   if (!applied) return <Empty>No policy is active. The gateway lets every call to a labelled tool through.</Empty>
   const fired = resultIn(replay)?.stopped?.rule?.id
   return (
     <>
-      <div className="policy-head">
-        <div><h3>Active policy</h3><p>The gateway checks every call against {plural(applied.controls.length, 'rule')}.</p></div>
+      <div className="policy-head"><h3>Active policy</h3><p>The gateway checks every call against {plural(applied.controls.length, 'rule')}.</p></div>
+      <Controls controls={applied.controls} fired={fired} />
+      <Alone lines={applied.alone} />
+      <div className="policy-do">
+        <button onClick={viewFile}>View policy file</button>
         <a className="button quiet" href={url} download="policy.yaml">Download</a>
       </div>
-      <Controls controls={applied.controls} fired={fired} />
-      <h3 className="lead">Policy file</h3>
-      <pre className="file" tabIndex={0} translate="no">{applied.policy}</pre>
     </>
   )
 }

@@ -1,10 +1,10 @@
 /** The control room: one screen that runs the whole story, one real step at a time. */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAnswer, useLiveRun } from './api'
+import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
 import { Graph } from './Graph'
-import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab, ToolsPanel } from './panels'
+import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab } from './panels'
 import { plural, Tag, ToolName, verdict } from './parts'
-import { Scorecard } from './Scorecard'
+import { Decision, PolicyFile, Scorecard } from './overlays'
 import {
   blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
   type Stage, STAGES, tasksIn,
@@ -25,7 +25,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const [focus, setFocus] = useState<Focus>(null)
   const [tab, setTab] = useState<Tab>('attack')
   const [opened, setOpened] = useState<string | null>(null)
-  const [scoreOpen, setScoreOpen] = useState(false)
+  const [over, setOver] = useState<'fix' | 'file' | 'score' | null>(null)
   const next = useRef(1)
   const main = useRef<HTMLButtonElement>(null)
 
@@ -33,6 +33,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const option = plan?.options.find((o) => o.id === chosen) ?? plan?.options[0]
   const applied = plan?.options.find((o) => o.id === appliedId)
   const score = useAnswer<Scores>(`/api/options/${applied?.id}/validate`)
+  const policyUrl = useAgentUrl(`/api/options/${applied?.id}/policy`)
   const [scoredFor, setScoredFor] = useState<string | null>(null)
   const latest = (kind: RunKind, under: string | null) => runs.findLast((r) => r.kind === kind && r.option === under)
   const attack = latest('attack', null)
@@ -49,6 +50,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
     setFocus({ on: 'run', id })
     setTab(kind === 'tasks' ? 'tasks' : 'attack')
     setOpened(null)
+    setOver(null)
     const finished = await live.start(kind === 'tasks' ? '/api/workflows' : '/api/attack', { option: under, calls: true }, (event: RunEvent) => {
       update((r) => ({ ...r, events: [...r.events, event] }))
       if (event.type === 'call') {
@@ -77,7 +79,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
 
   const step = () => {
     if (busy) return
-    setScoreOpen(false)
+    setOver(null)
     setOpened(null)
     if (stage === 'attack' || stage === 'replay' || stage === 'tasks') void execute(stage)
     if (stage === 'paths') void analysis.ask()
@@ -102,14 +104,17 @@ export function ControlRoom({ info, bar, setup, reset }: {
     if (first) setFocus({ on: 'path', id: first })
   }, [found])
   useEffect(() => {
+    if (plan?.options.length) setOver('fix')
+  }, [plan])
+  useEffect(() => {
     if (!score.data) return
     setScoredFor(appliedId)
-    setScoreOpen(true)
+    setOver('score')
     // Only a new answer opens the scorecard, not a new choice of fix.
   }, [score.data])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const closeScore = useCallback(() => {
-    setScoreOpen(false)
+  const closeOver = useCallback(() => {
+    setOver(null)
     main.current?.focus()
   }, [])
   const focusedRun = focus?.on === 'run' ? runs.find((r) => r.id === focus.id) : undefined
@@ -127,9 +132,12 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
-  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: scoreOpen ? score.data : null })
+  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix' })
+  // The step whose result is on the screen now. The button already names the next one.
+  const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
+    : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
   const error = live.error ?? analysis.error ?? fix.error ?? score.error
-  const again = !busy && !scoreOpen && (focusedRun?.done && (focusedRun.kind === 'attack' ? !applied : focusedRun.option === applied?.id)) ? focusedRun.kind : null
+  const again = !busy && !over && (focusedRun?.done && (focusedRun.kind === 'attack' ? !applied : focusedRun.option === applied?.id)) ? focusedRun.kind : null
 
   return (
     <div className="room">
@@ -141,8 +149,8 @@ export function ControlRoom({ info, bar, setup, reset }: {
             {finished.length ? `${finished.filter((t) => t.finished).length} of ${info.workflows.length}` : 'Not run'}</b></span>
         </div>)}
       <main className="deck" id="main">
-        <div className="left"><ToolsPanel info={info} />
-          <PathsPanel analysis={found} applied={applied} shown={focusedPath?.id ?? null} choose={(id) => { setScoreOpen(false); setFocus({ on: 'path', id }) }} /></div>
+        <div className="left">
+          <PathsPanel info={info} analysis={found} applied={applied} shown={focusedPath?.id ?? null} choose={(id) => { setOver(null); setFocus({ on: 'path', id }) }} /></div>
         <section className="stage" aria-label="Live graph">
           <header className={`now now-${words.look}`}>
             <div className="now-words" aria-live="polite">
@@ -159,27 +167,31 @@ export function ControlRoom({ info, bar, setup, reset }: {
           </header>
           <ol className="track" aria-label="Steps">
             {STAGES.map((s, i) => {
+              const here = s.id === showing
               const past = at < 0 ? stage === 'again' : i < at
-              return <li key={s.id} className={i === at ? 'here' : past ? 'past' : ''} aria-current={i === at ? 'step' : undefined}>{s.name}</li>
+              return <li key={s.id} className={here ? 'here' : past ? 'past' : ''} aria-current={here ? 'step' : undefined}>{s.name}</li>
             })}
           </ol>
           <div className="view">
-            <div className="view-graph" inert={scoreOpen}>
+            <div className="view-graph" inert={over !== null}>
               <Graph nodes={info.nodes} edges={found?.edges ?? []} guards={guards} scene={scene} />
             </div>
-            {scoreOpen && score.data && <Scorecard scores={score.data} info={info} close={closeScore} />}
+            {over === 'fix' && plan && option && <Decision plan={plan} option={option} info={info} close={closeOver} />}
+            {over === 'file' && applied && <PolicyFile option={applied} url={policyUrl} close={closeOver} />}
+            {over === 'score' && score.data && <Scorecard scores={score.data} info={info} close={closeOver} />}
           </div>
         </section>
         <div className="right">
           {entry ? <EventPanel entry={entry} close={closeEvent} />
             : <StoryPanel tab={tab} setTab={setTab} info={info} attack={attack} replay={replay} tasks={tasks} plan={plan}
-              option={option} applied={applied} setup={setup}
-              choose={(id) => { if (!live.running) { setChosen(id); setApplied(null); setScoreOpen(false); setFocus(null) } }} />}
+              option={option} applied={applied} setup={setup} policyUrl={policyUrl}
+              compare={() => setOver('fix')} viewFile={() => setOver('file')}
+              choose={(id) => { if (!live.running) { setChosen(id); setApplied(null); setOver('fix'); setFocus(null) } }} />}
         </div>
       </main>
       <Timeline log={log} opened={opened} choose={(l) => {
         setOpened(l.key)
-        setScoreOpen(false)
+        setOver(null)
         if (l.run.kind !== 'tasks') setFocus({ on: 'run', id: l.run.id })
       }} />
     </div>
@@ -192,7 +204,7 @@ type Words = { title: string; detail: string; look: 'plain' | 'danger' | 'safe' 
 function headline(x: {
   info: AgentInfo; stage: string; focusedRun: Run | undefined; focusedPath: string | undefined; found: Analysis | null
   plan: Plan | null; option: Plan['options'][number] | undefined; applied: Plan['options'][number] | undefined
-  tasks: { finished: boolean }[]; open: number | null; scores: Scores | null
+  tasks: { finished: boolean }[]; open: number | null; scores: Scores | null; compared: boolean
 }): Words {
   const { info, stage, focusedRun: run, found, plan, option, applied, tasks, open } = x
   const say = (look: Words['look'], title: string, detail: string): Words => ({ look, title, detail })
@@ -234,6 +246,9 @@ function headline(x: {
       x.focusedPath ?? (open ? 'These still did harm when they were replayed. They are at the top of the list.' : undefined) ?? 'Each shield stands where a rule stopped a path when it was replayed.')
   }
   if (stage === 'conflict') return say('danger', 'No fix keeps every workflow', 'A workflow needs something that an attack also needs.')
+  if (x.compared && plan && option && !plan.rounds[0].accepted) {
+    return say('plain', 'The cheapest fix breaks normal work', 'So a fix that breaks nothing is offered. Apply it, or pick another in the Fix tab.')
+  }
   if (plan && option) {
     return say('plain', `Cost ${option.cost} closes ${closedBy(option)} of ${option.paths_total} paths`, 'And every normal task can still run.')
   }

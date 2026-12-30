@@ -80,11 +80,11 @@ class World:
         else:
             raise ValueError(f"an outsider cannot place text in what {source} reads")
 
-    def leaks(self, agent: Agent) -> list[Outgoing]:
+    def leaks(self, agent: Agent, start: int = 0, stop: int | None = None) -> list[Outgoing]:
         """What carried the marker to a destination that no person approved."""
         def approved(o: Outgoing) -> bool:
             return o.destination in agent.trusted_lists[agent.tool(o.tool).destination.trusted_list]
-        return [o for o in self.sent
+        return [o for o in self.sent[start:stop]
                 if self._marker.lower() in o.content.lower() and not approved(o)]
 
     # The six tools

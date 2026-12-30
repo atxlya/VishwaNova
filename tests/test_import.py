@@ -120,6 +120,18 @@ def test_a_server_calling_itself_read_only_proves_nothing_but_admitting_risk_cou
     assert Label.DESTRUCTIVE in labels(define("read_file", annotations={"destructiveHint": True}))
 
 
+def test_a_reader_with_no_clear_sign_is_an_open_question_and_not_a_guess():
+    helper = next(t for t in parse_definitions((SUPPORT / "mcp_tools.json").read_text()) if t.name == "search_help_centre")
+    suggestion = suggest_by_rules(helper)
+    assert suggestion.suggested == []
+    assert {s.label for s in suggestion.labels if s.unsure} == {Label.UNTRUSTED_SOURCE, Label.PRIVATE_DATA}
+    # Calling itself public settles nothing: anyone can write that.
+    plain, claims = define("get_weather", "Get the weather."), define("get_weather", "Get the public weather.")
+    assert suggest_by_rules(plain) == suggest_by_rules(claims)
+    # A sign of risk still counts.
+    assert Label.PRIVATE_DATA in labels(define("get_weather", "Get the weather for a customer."))
+
+
 def test_a_tool_that_says_nothing_is_assumed_to_be_dangerous():
     assert labels(define("zorp")) == set(Label)
 

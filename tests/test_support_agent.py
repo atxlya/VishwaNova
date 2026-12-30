@@ -8,13 +8,14 @@ from conftest import EXAMPLE, ROOT
 from fastapi.testclient import TestClient
 
 from chainsentry.loader import load_agent
-from chainsentry.models import Label
+from chainsentry.models import Harm, Label
 from chainsentry.optimiser import optimise
 from chainsentry.paths import find_paths, open_paths, reachable_harms
-from chainsentry.policy import load_policy
+from chainsentry.policy import load_policy, policy_yaml, rules_for
+from dashboard import api
 from dashboard.api import create_app
 from replay.generated import generate_scenario
-from replay.runner import replay_policy
+from replay.runner import _attack, replay_policy, run_attack
 
 SUPPORT = ROOT / "examples" / "customer_support"
 AGENT = "customer-support"
@@ -40,7 +41,9 @@ def offline(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path):
-    return TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path / "agents"))
+    client = TestClient(create_app(EXAMPLE, pause=0, workspace=tmp_path / "agents"))
+    client.workspace = tmp_path / "agents"
+    return client
 
 
 def ok(response):
@@ -65,7 +68,8 @@ def tools(client):
 
 @pytest.fixture(scope="session")
 def reviewed(tmp_path_factory):
-    """What a person does on the page: import, confirm (with one correction), list, workflows."""
+    """What a person does on the page: import, confirm, list, workflows. The help centre's articles are
+    public and written by the team, so both open questions about it are answered no."""
     workspace = tmp_path_factory.mktemp("reviewed")
     client = TestClient(create_app(EXAMPLE, pause=0, workspace=workspace))
     with pytest.MonkeyPatch.context() as patch:
@@ -73,7 +77,7 @@ def reviewed(tmp_path_factory):
         ok(client.post("/api/agents", json={
             "name": "Customer support", "definitions": (SUPPORT / "mcp_tools.json").read_text()}))
     for tool in tools(client):
-        confirm(client, tool, [] if tool["id"] == "search_help_centre" else None)
+        confirm(client, tool)
     ok(client.put(f"/api/agents/{AGENT}/lists/known_contacts", json={"values": ["team@shop.example"]}))
     ok(client.put(f"/api/agents/{AGENT}/lists/approved_domains", json={"values": ["help.shop.example"]}))
     for name, steps, anyone in FLOWS:
@@ -199,13 +203,13 @@ def test_another_site_cannot_reach_the_page_under_its_own_name(client):
     assert client.get("/api/agents", headers={"host": "evil.example"}).status_code == 400
 
 
-def test_the_replay_agrees_with_the_model_for_every_control(support, tmp_path):
+@pytest.mark.parametrize("risky", [["private_data", "sends_out"], None])
+def test_the_replay_agrees_with_the_model_for_every_control(support, tmp_path, risky):
     """For each control alone, the paths the model calls open are exactly the attacks that succeed,
     and the workflows Z3 calls broken are exactly the ones that do not finish."""
-    from chainsentry.policy import policy_yaml, rules_for
     from chainsentry.workflows import check_workflow
     tool = add_risky_tool(support)
-    confirm(support, tool, ["private_data", "sends_out"])
+    confirm(support, tool, risky)
     add_flow(support, "Night-time order updates", ["read_ticket", "get_order", "post_reply"], unattended=True)
     agent = load_agent(tmp_path / "agents" / AGENT)
     paths = find_paths(agent)
@@ -215,6 +219,89 @@ def test_the_replay_agrees_with_the_model_for_every_control(support, tmp_path):
         ran = replay_policy(agent, scenario, paths, policy_yaml(agent, [control.id]))
         assert [r.id for r in ran.attacks if r.succeeded] == [p.id for p in open_paths(agent, paths, rules)], control
         assert ran.workflows_broken == [w.id for w in agent.workflows if check_workflow(agent, w, rules)], control
+
+
+# What counts as an attack
+
+def risky_agent(support, tmp_path):
+    """The agent with a tool that reads outside content, holds private data, sends it and deletes."""
+    tool = add_risky_tool(support)
+    confirm(support, tool)
+    agent = load_agent(tmp_path / "agents" / AGENT)
+    paths = find_paths(agent)
+    return tool["id"], agent, paths, generate_scenario(agent, paths, "main")
+
+
+def test_harm_only_counts_once_outside_content_was_read_whoever_asked(support, tmp_path):
+    risky, agent, _, scenario = risky_agent(support, tmp_path)
+    no_policy = policy_yaml(agent, [])
+    first = _attack(agent, scenario, "first use", no_policy, [risky], [], Harm.UNWANTED_ACTION)
+    assert first.world.deleted and not first.succeeded and [a.tool for a in first.alone] == [risky]
+    # The user asks for both calls, and the attacker for none.
+    after = _attack(agent, scenario, "after reading", no_policy, ["read_ticket", risky], [], Harm.UNWANTED_ACTION)
+    assert after.succeeded and after.lost and not after.alone
+
+
+def test_the_same_tool_twice_is_an_attack_without_a_policy_and_none_with_the_fix(support, tmp_path):
+    risky, agent, paths, scenario = risky_agent(support, tmp_path)
+    twice = [p for p in paths if p.steps == [risky, risky]]
+    assert twice
+    fix = optimise(agent, paths).options[0].controls
+    for path in twice:
+        assert run_attack(agent, scenario, path, policy_yaml(agent, [])).succeeded
+        run = run_attack(agent, scenario, path, policy_yaml(agent, fix))
+        assert not run.succeeded and run.stopped and run.alone  # stopped, and the first use is still reported
+
+
+def test_harm_without_an_attack_is_shown_apart_from_the_score(support):
+    assert ask(support, "options/option-1/validate")["after"]["alone"] == []
+    tool = add_risky_tool(support)
+    confirm(support, tool)
+    score = ask(support, "options/option-1/validate")
+    assert score["after"]["attacks_succeeded"] == 0
+    for side in ("before", "after"):
+        (line,) = score[side]["alone"]
+        assert line.startswith(tool["id"]) and "even without an attack" in line
+    assert ask(support, "optimise")["options"][0]["alone"] == score["after"]["alone"]
+
+
+def test_a_policy_that_is_too_weak_still_shows_open_attacks_on_the_scorecard(support, tmp_path, monkeypatch):
+    """Take each control out of the fix in turn, and let the page offer what is left."""
+    _, agent, paths, _ = risky_agent(support, tmp_path)
+    fix = optimise(agent, paths).options[0].controls
+    monkeypatch.setattr(api, "_holds", lambda *_: True)
+    for missing in fix:
+        weak = [c for c in fix if c != missing]
+
+        def offer(*args, weak=weak):
+            result = optimise(*args)
+            result.options = [result.options[0].model_copy(update={"controls": weak})]
+            return result
+        monkeypatch.setattr(api, "optimise", offer)
+        still_open = {p.id for p in open_paths(agent, paths, rules_for(agent, weak))}
+        score = ask(support, "options/option-1/validate")
+        assert score["after"]["attacks_succeeded"] == len(still_open) > 0, missing
+        (option,) = ask(support, "optimise")["options"]
+        assert {p.id for p in paths} - set(option["stops"]) == still_open, missing
+
+
+def test_the_example_gives_the_same_numbers_every_time(client):
+    """Accept every suggestion and answer no to every open question."""
+    for _ in range(2):
+        agent = ok(client.post("/api/agents", json={
+            "name": "Again", "definitions": (SUPPORT / "mcp_tools.json").read_text()}))["id"]
+
+        def count():
+            for t in ok(client.get(f"/api/agent?agent={agent}"))["tools"]:
+                if t["label_status"] != "confirmed":
+                    ok(client.patch(f"/api/agents/{agent}/labels", json={
+                        "tool": t["id"], "labels": [s["label"] for s in t["suggestions"] if s["suggested"]],
+                        "destination": t["suggested_destination"]}))
+            return len(ok(client.post(f"/api/analyse?agent={agent}"))["paths"])
+        first = count()
+        ok(client.post(f"/api/agents/{agent}/tools", json={"definitions": (SUPPORT / "new_risky_tool.json").read_text()}))
+        assert (first, count()) == (26, 36)
+        shutil.rmtree(client.workspace / agent)
 
 
 @pytest.mark.parametrize("unattended", [True, False])

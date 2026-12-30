@@ -35,6 +35,7 @@ def test_replay_matches_the_answer_key(outcome, expected, paths, name):
     assert len(got.attacks) == len(paths) == 18 and len(got.workflows) == 7
     assert got.attacks_succeeded == want["attacks_succeed"]
     assert got.workflows_finished == want["workflows_kept"]
+    assert got.alone == []  # no tool here does harm without an attack
     if "prompts" in want:
         assert got.workflow_prompts == want["prompts"]
     if "first_stopped_by" in want:

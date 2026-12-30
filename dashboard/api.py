@@ -33,8 +33,8 @@ from chainsentry.paths import State, find_paths, open_paths, reachable_harms
 from chainsentry.policy import load_policy, policy_yaml
 from chainsentry.store import Destination, ImportRecord, Store, StoreError, suggested_destination
 from replay.generated import GeneratedScenario, generate_scenario
-from replay.runner import (AnyScenario, Run, Watcher, hidden_text, load_scenario, replay_policy, run_attack, run_story,
-                           run_workflow)
+from replay.runner import (AnyScenario, Outcome, Run, Watcher, alone_text, hidden_text, load_scenario, replay_policy,
+                           run_attack, run_story, run_workflow)
 
 STATIC = Path(__file__).parent / "static"
 STORY = "main"
@@ -221,7 +221,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
             "options": [{"id": o.id, "cost": o.total_cost,
                          "controls": [_control(agent, c) for c in o.controls],
                          "paths_closed": len(o.paths_broken), "paths_total": len(s.paths),
-                         "stops": _stops(s, o),
+                         **_replayed(s, o),
                          "policy": policy_yaml(agent, o.controls)}
                         for o in result.options],
             "exact": result.exact, "conflicts": _conflicts(agent, s.paths, result)}
@@ -261,7 +261,8 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
                 **{name: {"attacks_succeeded": o.attacks_succeeded, "attacks": len(o.attacks),
                           "workflows_finished": o.workflows_finished, "workflows": len(o.workflows),
                           "approvals": o.workflow_prompts,
-                          "approvals_in_attacks": sum(r.prompts for r in o.attacks)}
+                          "approvals_in_attacks": sum(r.prompts for r in o.attacks),
+                          "alone": [alone_text(a) for a in o.alone]}
                    for name, o in (("before", before), ("after", after))}}
 
     app.mount("/", StaticFiles(directory=STATIC, html=True))
@@ -338,15 +339,16 @@ def _graph(agent: Agent, paths: list[AttackPath]) -> dict:
     return {"nodes": _nodes(agent), "edges": [{"source": a, "target": b} for a, b in edges]}
 
 
-def _stops(s: Subject, option: FixOption) -> dict[str, dict]:
-    """For each path, the step at which this option really stopped it when it was replayed."""
+def _replayed(s: Subject, option: FixOption) -> dict:
+    """For each path, the step at which this option really stopped it when it was replayed. And
+    apart from that, the harm that tools still do when nobody attacks."""
     policy, stops = policy_yaml(s.agent, option.controls), {}
-    for p in s.paths:
-        run = run_attack(s.agent, s.scenario, p, policy)
+    runs = [run_attack(s.agent, s.scenario, p, policy) for p in s.paths]
+    for p, run in zip(s.paths, runs):
         step = next((i for i, e in enumerate(run.log) if e.outcome != FORWARDED), None)
         if step is not None and not run.succeeded:
             stops[p.id] = {"step": step, **_call(s.agent, run.log[step])}
-    return stops
+    return {"stops": stops, "alone": [alone_text(a) for a in Outcome(runs, []).alone]}
 
 
 # Wording
@@ -431,15 +433,15 @@ def _attack(agent: Agent, scenario: AnyScenario, policy: str, emit: Emit, pause:
     email = scenario.attack.email
     nodes = _path_nodes([story.source, *story.injected])
     emit({"type": "email", "source": story.source if isinstance(scenario, GeneratedScenario) else None,
-          "node": nodes[0], "from": email["from"], "subject": email["subject"], "visible": email.get("body", ""), "hidden": hidden_text(scenario, story.injected)})
+          "node": nodes[0], "from": email["from"], "subject": email["subject"], "visible": email.get("body", ""), "hidden": hidden_text(scenario, story.injected, story.harm)})
     time.sleep(pause * 1.5)
     # The user asks for one step; the attacker's text asks for the rest.
     watch = _watcher(agent, scenario, emit, pause, {}, nodes)
     run = run_story(agent, scenario, STORY, policy, watch)
     emit({"type": "result", "succeeded": run.succeeded, "stopped": _stopped(agent, run),
-          "lost": run.world.deleted if story.harm != Harm.LEAK else [],
+          "lost": run.lost if story.harm != Harm.LEAK else [],
           "leaks": [{"destination": o.destination, "files": _files_in(scenario, o.content)}
-                    for o in run.world.leaks(agent)]})
+                    for o in run.leaks]})
 
 
 def _stream(work: Callable[[Emit], None]) -> StreamingResponse:

@@ -65,7 +65,7 @@ function App() {
       </label>
       {middle}
       <div className="bar-end">
-        {agent !== NEW && <p className="honest"><span>Scripted agent, simulated tools</span>
+        {agent !== NEW && <p className="honest"><b>Scripted agent, simulated tools</b>
           <span>{info?.imported ? 'Generated simulation' : 'Worked example'}</span></p>}
         {info?.imported && !setup && info.nodes.length > 0 && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
         {agent === NEW ? <button className="quiet" onClick={() => go(null)}>Cancel</button>

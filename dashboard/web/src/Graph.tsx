@@ -1,7 +1,7 @@
 /** The live graph. It draws a scene made from real calls or a real path, and decides nothing itself. */
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, GraphNode } from './api'
-import { freePlace, haltOn, leaderEnd, type Layout, layOut, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
+import { freePlace, haltOn, leaderEnd, type Layout, layOut, shieldScale, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
 import { LABELS, Tag, ToolName } from './parts'
 
 export type SceneStep = {
@@ -25,11 +25,11 @@ const SHIELD = 'M 0 -11 L 9 -7.5 V 0 C 9 6 5 9.5 0 12 C -5 9.5 -9 6 -9 0 V -7.5 
 
 function useSize() {
   const box = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+  const [size, setSize] = useState<{ width: number; height: number; rem: number } | null>(null)
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
-      setSize({ width: Math.round(width), height: Math.round(height) })
+      setSize({ width: Math.round(width), height: Math.round(height), rem: parseFloat(getComputedStyle(document.documentElement).fontSize) })
     })
     observer.observe(box.current!)
     return () => observer.disconnect()
@@ -37,33 +37,57 @@ function useSize() {
   return { box, size }
 }
 
-function Shield({ at, action, big = false }: { at: Point; action: string; big?: boolean }) {
+function Shield({ at, action, scale }: { at: Point; action: string; scale?: number }) {
+  const big = scale !== undefined
   return (
     <g transform={`translate(${at.x} ${at.y})`}>
-      <g className={`shield shield-${action === 'ask' ? 'ask' : 'block'}${big ? ' shield-big' : ''}`}>
-        {big && <circle r="24" className="shield-ring" />}
+      <g className={`shield shield-${action === 'ask' ? 'ask' : 'block'}${big ? ' shield-big' : ''}`} style={{ '--scale': scale ?? 1.25 } as CSSProperties}>
+        {big && <circle r="17" className="shield-ring" />}
         <path d={SHIELD} />
+        {big && <path className="shield-mark" d={action === 'ask' ? 'M 0 -5 V 2 M 0 5.4 V 5.6' : 'M -4 0 L -1 3.4 L 4.4 -3.4'} />}
       </g>
     </g>
   )
 }
 
-function Callout(props: { layout: Layout; near: Point; look: string; width: number; height: number; clear: Point[]; children: ReactNode }) {
-  const { layout, near, look, clear } = props
-  // A crowded graph gets a tighter box, then only the title; the headline and the panel have the rest.
-  const sizes = [
-    { width: props.width, height: props.height, margin: 14, look: '' },
-    { width: props.width, height: 60, margin: 8, look: ' callout-tight' },
-    { width: 190, height: 36, margin: 8, look: ' callout-tight callout-short' },
-  ]
-  const placed = sizes.map((s) => ({ ...s, at: freePlace(layout, near, s.width, s.height, clear, s.margin) })).find((s) => s.at.fits)
+function Callout(props: { apart: number; layout: Layout; near: Point; look: string; clear: Point[]; lines: Point[]; title: string; tag?: string; text: string }) {
+  const { apart, layout, near, look, clear, lines, title, tag, text } = props
+  const { rem } = layout
+  const column = [...layout.boxes.values()][0]?.w ?? 200
+  const placed = useMemo(() => {
+    // How tall the words are at a width. A smaller size, then the title alone, for a crowded graph;
+    // the headline and the panel beside it have the rest.
+    const size = (width: number, titleSize: number, textSize: number, look: string) => {
+      const rows = (words: number, letter: number) => Math.ceil((words * letter * 0.58 * rem) / (width - 1.7 * rem))
+      const height = 0.9 * rem + rows(title.length + (tag ? 5 : 0), titleSize) * titleSize * 1.25 * rem
+        + (textSize ? rows(text.length, textSize) * textSize * 1.3 * rem : 0)
+      return { width, height, look }
+    }
+    const full = [
+      size(Math.min(330, column * 1.2), 1.5, 1.125, ''), size(column, 1.5, 1.125, ''),
+      ...[1.34, 1, 1.8, 0.8].map((k) => size(column * k, 1.125, 1, ' callout-tight')),
+    ]
+    const short = [size(Math.min(column, (tag ? 13 : 9) * rem), 1.125, 0, ' callout-tight callout-short')]
+    // What got out matters more than a faded line behind the words. A block has its words beside it too.
+    const tries: [typeof full, Point[]][] = look === 'danger' ? [[full, lines], [full, []], [short, lines], [short, []]]
+      : [[full, lines], [short, lines], [full, []], [short, []]]
+    for (const [sizes, around] of tries) {
+      for (const s of sizes) {
+        const at = freePlace(layout, near, s.width, s.height, clear, around, apart)
+        if (at) return { ...s, at }
+      }
+    }
+    return null
+  }, [layout, near.x, near.y, title, tag, text, clear, lines, look, apart])
   if (!placed) return null
   const { at, width, height } = placed
   const edge = leaderEnd(at, near, width, height)
   return (
     <div className={`callout callout-${look}${placed.look}`}>
       <svg className="leader" aria-hidden="true"><line x1={near.x} y1={near.y} x2={edge.x} y2={edge.y} /></svg>
-      <div className="callout-box" style={{ left: at.x, top: at.y, width, minHeight: height }}>{props.children}</div>
+      <div className="callout-box" style={{ left: at.x, top: at.y, width, minHeight: height }}>
+        <b>{title}{tag && <> <Tag>{tag}</Tag></>}</b><span>{text}</span>
+      </div>
     </div>
   )
 }
@@ -89,7 +113,7 @@ export function Graph({ nodes, edges, guards, scene }: {
   scene: Scene
 }) {
   const { box, size } = useSize()
-  const layout = useMemo(() => size && layOut(nodes, size.width, size.height), [nodes, size])
+  const layout = useMemo(() => size && layOut(nodes, size.width, size.height, size.rem), [nodes, size])
   return (
     <div className="graph" ref={box} style={{ '--pace': `${scene.pace}ms`, '--name': `${layout?.nameSize}px` } as CSSProperties}>
       {layout && <Drawing layout={layout} nodes={nodes} edges={edges} guards={guards} scene={scene} />}
@@ -101,24 +125,29 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
   layout: Layout; nodes: GraphNode[]; edges: { source: string; target: string }[]; guards: Guard[]; scene: Scene
 }) {
   const { width, height, inner, boxes } = layout
-  const lines = segments(scene, layout)
+  const lines = useMemo(() => segments(scene, layout), [scene, layout])
   const stopped = lines.find((l) => l.step.stop)
   const stopAt = stopped?.route.at(haltOn(layout, stopped.route))
-  const wide = Math.min(300, Math.max(214, width * 0.27))
-  const tall = width > 1000 ? 86 : 74
+  const scale = shieldScale(layout)
   const pairs = useMemo(() => {
     const seen = new Map<string, { source: string; target: string }>()
     for (const e of edges) if (!seen.has(`${e.target} ${e.source}`)) seen.set(`${e.source} ${e.target}`, e)
     return [...seen.entries()]
   }, [edges])
   const out = scene.left && layout.route(scene.left.node, OUTSIDE_OUT)
-  const clear = [...lines.flatMap((l) => Array.from({ length: 13 }, (_, i) => l.route.at(i / 12))),
-    ...guards.flatMap((g) => { const b = boxes.get(g.to); return b ? [{ x: b.x - 15, y: b.y + b.h / 2 }] : [] })]
+  const clear = useMemo(() => [
+    ...lines.flatMap((l) => Array.from({ length: 41 }, (_, i) => l.route.at(i / 40))),
+    ...guards.flatMap((g) => { const b = boxes.get(g.to); return b ? [-9, 9].map((d) => ({ x: (g.backwards ? b.x + b.w + 15 : b.x - 15) + d, y: b.y + b.h / 2 + d })) : [] }),
+  ], [lines, guards, boxes])
+  const wires = useMemo(() => pairs.flatMap(([, e]) => {
+    const line = layout.route(e.source, e.target)
+    return Array.from({ length: 121 }, (_, i) => line.at(i / 120))
+  }), [pairs, layout])
   const coming = scene.arriving && layout.route(OUTSIDE_IN, scene.arriving.node).at(0)
 
   return (
     <>
-      <svg className="wires" width={width} height={height} aria-hidden="true">
+      <svg className={`wires${scene.steps.length || scene.arriving ? ' wires-calm' : ''}`} width={width} height={height} aria-hidden="true">
         <rect className="outside" x="0" y="0" width={inner.left} height={height} />
         <rect className="outside" x={inner.right} y="0" width={width - inner.right} height={height} />
         <line className="boundary" x1={inner.left} x2={inner.left} y1="0" y2={height} />
@@ -149,7 +178,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         })}
 
         {lines.map(({ key, step, route }) => {
-          const share = step.stop ? haltOn(layout, route) - 34 / route.length : 1
+          const share = step.stop ? haltOn(layout, route) - (12 * scale + 12) / route.length : 1
           return (
             <g key={`${scene.key} ${key}`} className={`trail ${step.danger ? 'trail-danger' : 'trail-safe'}`}
               style={{ '--share': share, '--gone': 1 - share } as CSSProperties}>
@@ -168,14 +197,14 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
           </g>
         )}
         {coming && <circle className="port port-arriving" r="8" cx={coming.x} cy={coming.y} />}
-        {stopAt && <Shield key={`${scene.key} stop`} at={stopAt} action={stopped!.step.stop!.decision} big />}
+        {stopAt && <Shield key={`${scene.key} stop`} at={stopAt} action={stopped!.step.stop!.decision} scale={scale} />}
       </svg>
 
       <p className="zone" style={{ left: 0, width: inner.left }}>Outside</p>
       <p className="zone" style={{ left: inner.right, width: width - inner.right }}>Outside</p>
       {COLUMNS.map((title, i) => {
         const b = [...boxes.values()].find((x) => x.column === i)
-        return b && <p key={title} className="zone zone-inside" style={{ left: b.x - 20, width: b.w + 40 }}>{title}</p>
+        return b && <p key={title} className="zone zone-inside" style={{ left: b.x - 12, width: b.w + 24 }}>{title}</p>
       })}
 
       <ul className="nodes" aria-label="Tools on the graph">
@@ -196,22 +225,16 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
       </ul>
 
       {scene.arriving && coming && (
-        <Callout clear={clear} layout={layout} near={coming} look="danger" width={wide} height={62}>
-          <b>A stranger’s text is waiting</b><span className="clip">{scene.arriving.from}</span>
-        </Callout>
+        <Callout apart={12} layout={layout} near={coming} clear={clear} lines={wires} look="danger" title="A stranger’s text arrives" text={scene.arriving.from} />
       )}
       {scene.left && out && (
-        <Callout key={`${scene.key} left`} clear={clear} layout={layout} near={out.at(1)} look="danger" width={wide} height={tall}>
-          <b>It got out</b><span>{scene.left.text}</span>
-        </Callout>
+        <Callout key={`${scene.key} left`} apart={12} layout={layout} near={out.at(1)} clear={clear} lines={wires} look="danger" title="It got out" text={scene.left.text} />
       )}
       {stopAt && (
-        <Callout key={`${scene.key} held`} clear={clear} layout={layout} near={stopAt} width={wide} height={tall}
-          look={stopped!.step.stop!.decision === 'ask' ? 'ask' : 'safe'}>
-          <b>{stopped!.step.stop!.decision === 'ask' ? 'A person said no' : 'Blocked by rule'}
-            {stopped!.step.stop!.rule && <> <Tag>{stopped!.step.stop!.rule.id}</Tag></>}</b>
-          <span>{stopped!.step.stop!.rule?.name ?? stopped!.step.stop!.why}</span>
-        </Callout>
+        <Callout key={`${scene.key} held`} apart={13 * scale} layout={layout} near={stopAt} clear={clear} lines={wires}
+          look={stopped!.step.stop!.decision === 'ask' ? 'ask' : 'safe'}
+          title={stopped!.step.stop!.decision === 'ask' ? 'A person said no' : 'Blocked by rule'}
+          tag={stopped!.step.stop!.rule?.id} text={stopped!.step.stop!.rule?.name ?? stopped!.step.stop!.why ?? ''} />
       )}
     </>
   )
