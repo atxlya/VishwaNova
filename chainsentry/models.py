@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 HAND_SET = "hand-set"
+ASSUMED = "worst case, not scored yet"
+CATALOGUE = "catalogue default"
 Score = Field(ge=1, le=5)
 
 
@@ -40,6 +42,7 @@ class ArgKind(StrEnum):
     TEXT = "text"
     EMAIL = "email"
     WEB_HOST = "web_host"
+    ANY = "any"  # numbers, lists and objects: never shown, never checked, never a destination
 
 
 class ToolArg(Data):
@@ -68,6 +71,8 @@ class Tool(Data):
         # hitting set cannot express, so the model refuses them instead of misreporting.
         if sum(a.trusted_list is not None for a in self.args) > 1:
             raise ValueError(f"tool {self.id}: only one argument may have a trusted_list")
+        if any(a.trusted_list and a.kind == ArgKind.ANY for a in self.args):
+            raise ValueError(f"tool {self.id}: a checked argument needs a kind that can be read exactly")
         return self
 
     @property
@@ -92,6 +97,7 @@ class Workflow(Data):
     name: str
     steps: list[Step] = Field(min_length=1)
     required: bool = True
+    unattended: bool = False  # nobody is there to approve, so an approval prompt stops it
     frequency: float | None = None  # unknown until there are logs
 
 
@@ -207,11 +213,25 @@ class Scorecard(Data):
     tasks_after: int
 
 
+class CostlyFix(Data):
+    """A control that breaks a path, and the required workflows it would break with it."""
+    control: str
+    breaks: list[str]
+
+
+class Conflict(Data):
+    """A path that cannot be closed without breaking a required workflow."""
+    path: str
+    fixes: list[CostlyFix]  # empty if no available control breaks the path at all
+
+
 class OptimiserResult(Data):
     rounds: list[Round]
     options: list[FixOption]
     scorecards: list[Scorecard]
     unbreakable: list[str]  # paths that no available control can break
+    exact: bool = True  # False: the search was cut short, so say "low cost" and not "lowest cost"
+    conflicts: list[Conflict] = []  # why there is no option, when there is none
 
 
 class ReachableHarm(Data):

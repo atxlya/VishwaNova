@@ -1,6 +1,7 @@
 """python -m replay <agent folder>: attack the agent before and after the fix, and keep score."""
 import argparse
 import sys
+from pathlib import Path
 
 from chainsentry.loader import AgentError, load_agent
 from chainsentry.optimiser import optimise
@@ -28,8 +29,15 @@ def main() -> int:
     parser.add_argument("agent", help="agent folder, with a replay.yaml")
     folder = parser.parse_args().agent
     try:
-        agent, scenario = load_agent(folder), load_scenario(folder)
+        agent = load_agent(folder)
+        if waiting := [t.id for t in agent.tools if not t.confirmed]:
+            print(f"A person must confirm the labels of {', '.join(waiting)} first.", file=sys.stderr)
+            return 1
+        if not (Path(folder) / "replay.yaml").exists():
+            print("This agent has no replay.yaml. Its scorecard is on the dashboard.", file=sys.stderr)
+            return 1
         paths = find_paths(agent)
+        scenario = load_scenario(folder)
         plan = optimise(agent, paths)
         if not plan.options:
             print("There is no fix to replay.", file=sys.stderr)

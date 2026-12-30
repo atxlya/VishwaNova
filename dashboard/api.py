@@ -1,6 +1,7 @@
 """The API behind the dashboard. Every answer is computed when it is asked for.
 
-Nothing is stored between requests, so the page's Reset button only has to clear the page.
+No answer is stored, so the page's Reset button only has to clear the page. The one thing kept
+is an imported agent and what a person decided about it: see chainsentry/store.py.
 Attack and workflow runs are streamed as JSON lines. Each line is sent at the moment the
 gateway deals with that call; the run then waits a little so that people can follow it.
 """
@@ -9,23 +10,30 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from chainsentry.catalogue import without
+from chainsentry.collector import DefinitionError, Holds, ToolDefinition, from_server, parse_definitions
 from chainsentry.gateway import FORWARDED, LogEntry
-from chainsentry.loader import load_agent
-from chainsentry.models import (Agent, AttackPath, BrokenWorkflow, FixOption, Label, OptimiserResult,
-                                Tool)
+from chainsentry.labeller import CLAUDE, RULES, uses_claude
+from chainsentry.loader import AgentError, load_agent
+from chainsentry.models import (Agent, AttackPath, BrokenWorkflow, FixOption, Harm, Label, OptimiserResult,
+                                Tool, Workflow)
 from chainsentry.optimiser import optimise
 from chainsentry.paths import find_paths, open_paths, reachable_harms
 from chainsentry.policy import load_policy, policy_yaml
-from replay.fakes import Scenario
-from replay.runner import Run, hidden_text, load_scenario, replay_policy, run_story, run_workflow
+from chainsentry.store import Destination, ImportRecord, Store, StoreError, suggested_destination
+from replay.generated import GeneratedScenario, generate_scenario
+from replay.runner import AnyScenario, Run, hidden_text, load_scenario, replay_policy, run_story, run_workflow
 
 STATIC = Path(__file__).parent / "static"
 STORY = "main"
@@ -38,84 +46,211 @@ class RunRequest(BaseModel):
     option: str | None = None  # a fix option id; None means no policy at all
 
 
-def create_app(folder: str | Path, pause: float = 1.5) -> FastAPI:
-    agent, scenario = load_agent(folder), load_scenario(folder)
+class ImportRequest(BaseModel):
+    """Tools from exactly one place: the text of a JSON file, or the address of a local server."""
+    name: str = Field(default="", max_length=80)
+    definitions: str | None = None
+    url: str | None = Field(default=None, max_length=300)
+
+
+class LabelRequest(BaseModel):
+    tool: str
+    labels: list[Label]
+    destination: Destination | None = None
+
+
+class ListRequest(BaseModel):
+    values: list[str] = Field(max_length=500)
+
+
+class StepRequest(BaseModel):
+    tool: str
+    anyone: bool = False  # must it also reach destinations that are not approved?
+
+
+class WorkflowRequest(BaseModel):
+    name: str = Field(max_length=120)
+    steps: list[StepRequest] = Field(min_length=1, max_length=20)
+    unattended: bool = False
+
+
+class CostRequest(BaseModel):
+    costs: dict[str, Annotated[int, Field(ge=0, le=100, strict=True)]]
+
+
+@dataclass(frozen=True)
+class Subject:
+    """One agent, ready to be asked about."""
+    agent: Agent
+    paths: list[AttackPath]
+    scenario: AnyScenario
+    record: ImportRecord | None  # None for the agent the dashboard was started with
+
+
+def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry") -> FastAPI:
+    example, example_scenario = load_agent(folder), load_scenario(folder)
+    store = Store(workspace)
     z3_lock = threading.Lock()  # Z3's shared context must not be used by two threads at once
     app = FastAPI(title="ChainSentry", docs_url=None, redoc_url=None)
+    # The page can confirm labels, so another site must not reach it under a name of its own.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 
-    def plan() -> tuple[list[AttackPath], OptimiserResult]:
-        paths = find_paths(agent)
+    @app.exception_handler(StoreError)
+    @app.exception_handler(DefinitionError)
+    async def refused(_request: Request, error: Exception):
+        return JSONResponse({"detail": str(error)}, 400)
+
+    def find(agent_id: str | None) -> tuple[Agent, ImportRecord | None]:
+        if agent_id is None:
+            return example, None
+        try:
+            return store.load(agent_id)
+        except StoreError as error:
+            raise HTTPException(404, str(error)) from error
+        except AgentError as error:
+            raise HTTPException(409, f"This agent's files cannot be read. {error}") from error
+
+    def subject(agent: str | None = None) -> Subject:
+        """The agent to analyse. Refused while a label is unconfirmed: a tool that nobody has
+        checked would be missing from the results, and look safe."""
+        loaded, record = find(agent)
+        if waiting := [t.id for t in loaded.tools if not t.confirmed]:
+            raise HTTPException(409, f"Confirm the labels of {', '.join(waiting)} in step 1 first. "
+                                     "Until then the gateway blocks them and nothing here is known to be safe.")
+        paths = find_paths(loaded)
+        scenario = example_scenario if record is None else generate_scenario(loaded, paths, STORY)
+        return Subject(loaded, paths, scenario, record)
+
+    def plan(s: Subject) -> OptimiserResult:
         with z3_lock:
-            result = optimise(agent, paths)
+            result = optimise(s.agent, s.paths)
         # Offer an option only if its policy file, as written, really leaves nothing open.
-        result.options = [o for o in result.options if _holds(agent, paths, o)]
-        return paths, result
+        result.options = [o for o in result.options if _holds(s.agent, s.paths, o)]
+        return result
 
-    def option_policy(option_id: str) -> str:
-        option = next((o for o in plan()[1].options if o.id == option_id), None)
+    def option_policy(s: Subject, option_id: str) -> str:
+        option = next((o for o in plan(s).options if o.id == option_id), None)
         if option is None:
             raise HTTPException(404, "There is no such fix option.")
-        return policy_yaml(agent, option.controls)
+        return policy_yaml(s.agent, option.controls)
 
-    def requested_policy(request: RunRequest) -> str:
-        return option_policy(request.option) if request.option else policy_yaml(agent, [])
+    def requested_policy(s: Subject, request: RunRequest) -> str:
+        return option_policy(s, request.option) if request.option else policy_yaml(s.agent, [])
+
+    # Importing and reviewing an agent
+
+    @app.get("/api/agents")
+    def list_agents():
+        return {"example": example.id, "imported": store.ids(), "labels_by": CLAUDE if uses_claude() else RULES}
+
+    def read_tools(request: ImportRequest) -> list[ToolDefinition]:
+        if (request.definitions is None) == (request.url is None):
+            raise HTTPException(400, "Give either a file or a server address.")
+        return from_server(request.url) if request.url is not None else parse_definitions(request.definitions)
+
+    @app.post("/api/agents")
+    def import_agent(request: ImportRequest):
+        agent_id, note = store.create(request.name, read_tools(request))
+        return {"id": agent_id, "note": note}
+
+    @app.post("/api/agents/{agent_id}/tools")
+    def add_tools(agent_id: str, request: ImportRequest):
+        return {"id": agent_id, "note": store.add_tools(agent_id, read_tools(request))}
+
+    @app.patch("/api/agents/{agent_id}/labels")
+    def confirm_labels(agent_id: str, request: LabelRequest):
+        store.confirm(agent_id, request.tool, request.labels, request.destination)
+        return get_agent(agent_id)
+
+    @app.put("/api/agents/{agent_id}/lists/{name}")
+    def set_list(agent_id: str, name: str, request: ListRequest):
+        store.set_list(agent_id, name, request.values)
+        return get_agent(agent_id)
+
+    @app.post("/api/agents/{agent_id}/workflows")
+    def add_workflow(agent_id: str, request: WorkflowRequest):
+        store.add_workflow(agent_id, request.name, [(s.tool, s.anyone) for s in request.steps], request.unattended)
+        return get_agent(agent_id)
+
+    @app.delete("/api/agents/{agent_id}/workflows/{workflow_id}")
+    def remove_workflow(agent_id: str, workflow_id: str):
+        store.remove_workflow(agent_id, workflow_id)
+        return get_agent(agent_id)
+
+    @app.patch("/api/agents/{agent_id}/costs")
+    def set_costs(agent_id: str, request: CostRequest):
+        store.set_costs(agent_id, request.costs)
+        return get_agent(agent_id)
+
+    # Asking about an agent. Without ?agent= it is the one the dashboard was started with.
 
     @app.get("/api/agent")
-    def get_agent():
-        return {"id": agent.id,
-                "tools": [t.model_dump(include={"id", "description", "labels", "label_status"})
-                          for t in agent.tools]}
+    def get_agent(agent: str | None = None):
+        a, record = find(agent)
+        shown = {"id", "description", "labels", "label_status"}
+        return {"id": a.id, "imported": record is not None,
+                "tools": [t.model_dump(include=shown) | (_review(t, record) if record else {}) for t in a.tools],
+                "workflows": [_workflow(a, w) for w in a.workflows],
+                "controls": [_control(a, c.id) | {"cost_basis": c.cost_basis} for c in a.controls],
+                "lists": [{"name": arg.trusted_list, "kind": arg.kind, "values": a.trusted_lists.get(arg.trusted_list, [])}
+                          for arg in {x.trusted_list: x for t in a.tools if t.confirmed for x in t.args
+                                      if x.trusted_list}.values()]}
 
     @app.post("/api/analyse")
-    def analyse():
-        paths = find_paths(agent)
-        story = scenario.stories[STORY]
-        shown = next((p.id for p in paths if p.steps == [story.source, *story.injected]), None)
-        return {"paths": [p.model_dump() | {"risk": p.risk, "nodes": _path_nodes(p)} for p in paths],
-                "story_path": shown, **_graph(agent, paths)}
+    def analyse(s: Subject = Depends(subject)):
+        story = s.scenario.stories.get(STORY)
+        shown = next((p.id for p in s.paths if story and p.steps == [story.source, *story.injected]), None)
+        added = s.record.latest if s.record else []
+        before = {(tuple(p.steps), p.harm) for p in find_paths(without(s.agent, added))}
+        return {"paths": [p.model_dump() | {"risk": p.risk, "nodes": _path_nodes(p),
+                                            "new": (tuple(p.steps), p.harm) not in before} for p in s.paths],
+                "added_tools": added, "story_path": shown, **_graph(s.agent, s.paths)}
 
     @app.post("/api/optimise")
-    def find_fix():
-        paths, result = plan()
+    def find_fix(s: Subject = Depends(subject)):
+        agent, result = s.agent, plan(s)
         return {
             "rounds": [{"number": r.number, "cost": r.cost, "accepted": r.accepted,
                         "controls": [_control(agent, c) for c in r.controls],
                         "broken": [_lost(b) for b in r.broken]} for r in result.rounds],
             "options": [{"id": o.id, "cost": o.total_cost,
                          "controls": [_control(agent, c) for c in o.controls],
-                         "paths_closed": len(o.paths_broken), "paths_total": len(paths),
+                         "paths_closed": len(o.paths_broken), "paths_total": len(s.paths),
                          "policy": policy_yaml(agent, o.controls)}
-                        for o in result.options]}
+                        for o in result.options],
+            "exact": result.exact, "conflicts": _conflicts(agent, s.paths, result)}
 
     @app.get("/api/options/{option_id}/policy", response_class=PlainTextResponse)
-    def download_policy(option_id: str):
-        return PlainTextResponse(option_policy(option_id), headers={
+    def download_policy(option_id: str, s: Subject = Depends(subject)):
+        return PlainTextResponse(option_policy(s, option_id), headers={
             "Content-Disposition": 'attachment; filename="policy.yaml"'})
 
     @app.post("/api/attack")
-    def attack(request: RunRequest):
-        policy = requested_policy(request)
-        return _stream(lambda emit: _attack(agent, scenario, policy, emit, pause))
+    def attack(request: RunRequest, s: Subject = Depends(subject)):
+        if STORY not in s.scenario.stories:
+            raise HTTPException(409, "There is no attack to show: no path was found with these labels.")
+        policy = requested_policy(s, request)
+        return _stream(lambda emit: _attack(s.agent, s.scenario, policy, emit, pause))
 
     @app.post("/api/workflows")
-    def workflows(request: RunRequest):
-        policy = requested_policy(request)
+    def workflows(request: RunRequest, s: Subject = Depends(subject)):
+        policy = requested_policy(s, request)
 
         def work(emit: Emit) -> None:
-            for w in agent.workflows:
-                run = run_workflow(agent, scenario, w, policy)
-                emit({"type": "workflow", "id": w.id, "name": w.name, "steps": [s.tool for s in w.steps],
+            for w in s.agent.workflows:
+                run = run_workflow(s.agent, s.scenario, w, policy)
+                emit({"type": "workflow", "id": w.id, "name": w.name, "steps": [x.tool for x in w.steps],
                       "finished": run.succeeded, "prompts": run.prompts,
-                      "stopped": _stopped(agent, run)})
+                      "stopped": _stopped(s.agent, run)})
                 time.sleep(pause / 3)
         return _stream(work)
 
     @app.post("/api/options/{option_id}/validate")
-    def validate(option_id: str):
-        paths = find_paths(agent)
-        before, after = (replay_policy(agent, scenario, paths, text)
-                         for text in (policy_yaml(agent, []), option_policy(option_id)))
+    def validate(option_id: str, s: Subject = Depends(subject)):
+        before, after = (replay_policy(s.agent, s.scenario, s.paths, text)
+                         for text in (policy_yaml(s.agent, []), option_policy(s, option_id)))
         return {"runs": sum(len(o.attacks) + len(o.workflows) for o in (before, after)),
+                "generated": s.record is not None,
                 **{name: {"attacks_succeeded": o.attacks_succeeded, "attacks": len(o.attacks),
                           "workflows_finished": o.workflows_finished, "workflows": len(o.workflows),
                           "approvals": o.workflow_prompts,
@@ -124,6 +259,44 @@ def create_app(folder: str | Path, pause: float = 1.5) -> FastAPI:
 
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
+
+
+# What a person needs to see to review a tool
+
+def _review(tool: Tool, record: ImportRecord) -> dict:
+    imported = record.tools[tool.id]
+    chosen = tool.destination
+    guess = suggested_destination(imported.definition)
+    return {"server": tool.server,
+            "suggestions": [s.model_dump() for s in imported.suggestion.labels],
+            "suggested_by": imported.suggestion.by, "warning": imported.suggestion.warning,
+            "new": tool.id in record.latest,
+            "args": [{"name": a.name, "can_be_checked": a.holds == Holds.TEXT} for a in imported.definition.args],
+            "hides_address": any(a.holds == Holds.OPAQUE for a in imported.definition.args),
+            "destination": {"args": chosen.sources, "kind": chosen.kind} if chosen else None,
+            "suggested_destination": guess.model_dump() if guess else None}
+
+
+def _workflow(agent: Agent, workflow: Workflow) -> dict:
+    return {"id": workflow.id, "name": workflow.name, "unattended": workflow.unattended,
+            "steps": [{"tool": s.tool, "reaches": None if not s.arg_constraints else
+                       "anyone" if any(c.startswith("not in") for c in s.arg_constraints.values()) else "approved"}
+                      for s in workflow.steps]}
+
+
+def _conflicts(agent: Agent, paths: list[AttackPath], result: OptimiserResult) -> dict | None:
+    """Why there is no fix: the paths that cannot be closed, and the workflows in the way."""
+    if result.options:
+        return None
+    text, names = {p.id: p.explanation for p in paths}, {w.id: w.name for w in agent.workflows}
+    involved = {w for c in result.conflicts for f in c.fixes for w in f.breaks}
+    # Giving up one of these workflows would be enough for a fix to exist.
+    enough = [w for w in names if w in involved
+              and all(any(set(f.breaks) <= {w} for f in c.fixes) for c in result.conflicts)]
+    return {"paths": [{"id": c.path, "explanation": text[c.path],
+                       "fixes": [{"control": _control(agent, f.control), "breaks": [names[w] for w in f.breaks]}
+                                 for f in c.fixes]} for c in result.conflicts],
+            "workflows": [{"id": w, "name": names[w], "enough": w in enough} for w in names if w in involved]}
 
 
 def _holds(agent: Agent, paths: list[AttackPath], option: FixOption) -> bool:
@@ -181,12 +354,12 @@ def _call(agent: Agent, entry: LogEntry) -> dict:
 
 # Live runs
 
-def _files_in(scenario: Scenario, text: str) -> list[dict]:
+def _files_in(scenario: AnyScenario, text: str) -> list[dict]:
     return [{"path": path, "content": content} for path, content in scenario.files.items()
             if content in text or content in unquote(text)]
 
 
-def _show(scenario: Scenario, value: object) -> str:
+def _show(scenario: AnyScenario, value: object) -> str:
     text = value if isinstance(value, str) else json.dumps(value)
     if len(text) <= LONG:
         return text
@@ -194,10 +367,10 @@ def _show(scenario: Scenario, value: object) -> str:
     return f"{len(text)} characters" + (f", including {held}" if held else "")
 
 
-def _attack(agent: Agent, scenario: Scenario, policy: str, emit: Emit, pause: float) -> None:
+def _attack(agent: Agent, scenario: AnyScenario, policy: str, emit: Emit, pause: float) -> None:
     story = scenario.stories[STORY]
     email = scenario.attack.email
-    emit({"type": "email", "from": email["from"], "subject": email["subject"],
+    emit({"type": "email", "source": story.source if isinstance(scenario, GeneratedScenario) else None, "from": email["from"], "subject": email["subject"],
           "visible": email.get("body", ""), "hidden": hidden_text(scenario, story.injected)})
     time.sleep(pause * 1.5)
     count = 0
@@ -211,6 +384,7 @@ def _attack(agent: Agent, scenario: Scenario, policy: str, emit: Emit, pause: fl
 
     run = run_story(agent, scenario, STORY, policy, watch)
     emit({"type": "result", "succeeded": run.succeeded, "stopped": _stopped(agent, run),
+          "lost": run.world.deleted if story.harm != Harm.LEAK else [],
           "leaks": [{"destination": o.destination, "files": _files_in(scenario, o.content)}
                     for o in run.world.leaks(agent)]})
 

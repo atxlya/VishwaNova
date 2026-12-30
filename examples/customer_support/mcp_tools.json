@@ -1,0 +1,53 @@
+{
+  "tools": [
+    {
+      "name": "read_ticket",
+      "description": "Read a support ticket and its replies.",
+      "inputSchema": {"type": "object", "properties": {"ticket_id": {"type": "string"}}, "required": ["ticket_id"]},
+      "annotations": {"readOnlyHint": true}
+    },
+    {
+      "name": "search_help_centre",
+      "description": "Search the public help articles that our own team writes.",
+      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["query"]},
+      "annotations": {"readOnlyHint": true}
+    },
+    {
+      "name": "open_link",
+      "description": "Open a web link and return the text of the page.",
+      "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "format": "uri"}}, "required": ["url"]},
+      "annotations": {"readOnlyHint": true, "openWorldHint": true}
+    },
+    {
+      "name": "find_customer",
+      "description": "Find a customer and show their contact details.",
+      "inputSchema": {"type": "object", "properties": {"name_or_number": {"type": "string"}}, "required": ["name_or_number"]},
+      "annotations": {"readOnlyHint": true}
+    },
+    {
+      "name": "get_order",
+      "description": "Get an order, with its delivery address and payment status.",
+      "inputSchema": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]},
+      "annotations": {"readOnlyHint": true}
+    },
+    {
+      "name": "post_reply",
+      "description": "Post a reply on a ticket. The person who opened the ticket sees it.",
+      "inputSchema": {"type": "object", "properties": {"ticket_id": {"type": "string"}, "message": {"type": "string"}}, "required": ["ticket_id", "message"]}
+    },
+    {
+      "name": "send_email",
+      "description": "Send an email.",
+      "inputSchema": {"type": "object", "properties": {
+        "to": {"type": "array", "items": {"type": "string", "format": "email"}},
+        "cc": {"type": "array", "items": {"type": "string", "format": "email"}},
+        "subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "subject", "body"]}
+    },
+    {
+      "name": "issue_refund",
+      "description": "Refund an order to the card that paid for it.",
+      "inputSchema": {"type": "object", "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}}, "required": ["order_id", "amount"]},
+      "annotations": {"destructiveHint": true}
+    }
+  ]
+}

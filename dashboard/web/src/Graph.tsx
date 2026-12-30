@@ -40,15 +40,18 @@ const Heading = ({ data }: NodeProps<HeadingNode>) => <div className="node-headi
 const nodeTypes = { tool: ToolBox, heading: Heading }
 
 /** Private tools sit at the top and bottom, so lines from the first column to the last pass between them. */
-function middleOf(column: GraphNode['column'], index: number, count: number): number {
-  if (column !== 'private') return (TALL * (index + 0.5)) / count
-  return count === 1 ? 0 : (TALL * index) / (count - 1)
+function middleOf(column: GraphNode['column'], index: number, count: number, tall: number): number {
+  if (column !== 'private') return (tall * (index + 0.5)) / count
+  return count === 1 ? 0 : (tall * index) / (count - 1)
 }
 
 function build(analysis: Analysis, selected: Path | undefined) {
   const columnOf = Object.fromEntries(
     analysis.nodes.map((n) => [n.id, COLUMNS.findIndex((c) => c.id === n.column)]),
   )
+  // More tools than fit make the picture taller, so that boxes never overlap.
+  const most = Math.max(...COLUMNS.map((c) => analysis.nodes.filter((n) => n.column === c.id).length))
+  const tall = Math.max(TALL, most * (HEIGHT + 30))
   const nodes: (ToolNode | HeadingNode)[] = COLUMNS.flatMap((column, x) => {
     const inColumn = analysis.nodes.filter((n) => n.column === column.id)
     const left = x * (WIDTH + GAP)
@@ -62,7 +65,7 @@ function build(analysis: Analysis, selected: Path | undefined) {
         return {
           id: node.id, type: 'tool' as const,
           data: { node, order, faded: !!selected && !order.length },
-          position: { x: left, y: middleOf(column.id, i, inColumn.length) - HEIGHT / 2 },
+          position: { x: left, y: middleOf(column.id, i, inColumn.length, tall) - HEIGHT / 2 },
           width: WIDTH, height: HEIGHT,
         }
       }),

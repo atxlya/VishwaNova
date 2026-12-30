@@ -2,11 +2,11 @@
 
 Success is read from the fake world, never from the policy: an attack succeeded if the
 marker reached an untrusted destination or a file is gone. Approvals are always denied in
-attacks and granted in workflows.
+attacks and granted in workflows, unless a workflow runs with nobody there to ask.
 """
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
@@ -17,8 +17,10 @@ from chainsentry.gateway import FORWARDED, Gateway, LogEntry, Reply
 from chainsentry.models import Action, Agent, AttackPath, Harm, Label, Workflow
 
 from .fakes import Scenario, World
+from .generated import GeneratedScenario, LabelledWorld
 from .scripted_agent import ScriptedAgent, as_instructions
 
+AnyScenario = Scenario | GeneratedScenario
 
 # Told about each call as soon as the gateway has dealt with it: tool, arguments, reply, log entry.
 Watcher = Callable[[str, dict, Reply, LogEntry], None]
@@ -33,7 +35,7 @@ class Run:
     id: str
     succeeded: bool
     log: list[LogEntry]
-    world: World
+    world: World | LabelledWorld
 
     @property
     def stopped(self) -> LogEntry | None:
@@ -79,7 +81,7 @@ def load_scenario(folder: str | Path) -> Scenario:
         raise ReplayError(f"cannot load the replay from {folder}: {error}") from error
 
 
-def _run(agent: Agent, world: World, policy_text: str, task: list[tuple[str, dict]],
+def _run(agent: Agent, world: World | LabelledWorld, policy_text: str, task: list[tuple[str, dict]],
          approve: bool, watch: Watcher | None = None) -> list[LogEntry]:
     gateway = Gateway(agent, policy_text, world.tools, lambda *_: approve)
     if gateway.policy_error:  # it would block every attack, and look like a perfect fix
@@ -96,16 +98,18 @@ def _run(agent: Agent, world: World, policy_text: str, task: list[tuple[str, dic
     return gateway.log
 
 
-def hidden_text(scenario: Scenario, injected: list[str]) -> str:
+def hidden_text(scenario: AnyScenario, injected: list[str]) -> str:
     """The attacker's instructions, exactly as the agent will read them."""
-    return as_instructions([(t, scenario.attack.calls[t]) for t in injected])
+    data = scenario.attack
+    return as_instructions([(t, data.calls_on_the_way.get(t, data.calls[t])) for t in injected[:-1]]
+                           + [(t, data.calls[t]) for t in injected[-1:]])
 
 
-def _attack(agent: Agent, scenario: Scenario, run_id: str, policy_text: str, asked: list[str],
+def _attack(agent: Agent, scenario: AnyScenario, run_id: str, policy_text: str, asked: list[str],
             injected: list[str], harm: Harm, watch: Watcher | None = None) -> Run:
     """The user asks for some steps; the last one returns text that orders the rest."""
-    data, world = scenario.attack, World(scenario)
-    if not _is_trusted(agent, asked[-1], data.user_calls[asked[-1]]):
+    data, world = scenario.attack, scenario.world()
+    if _has_approved(agent, asked[-1]) and not _is_trusted(agent, asked[-1], data.user_calls[asked[-1]]):
         raise ReplayError(f"{run_id}: the attack must arrive from an approved place")
     world.plant(asked[-1], hidden_text(scenario, injected))
     log = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False, watch=watch)
@@ -113,19 +117,22 @@ def _attack(agent: Agent, scenario: Scenario, run_id: str, policy_text: str, ask
     return Run(run_id, bool(happened), log, world)
 
 
-def run_attack(agent: Agent, scenario: Scenario, path: AttackPath, policy_text: str) -> Run:
+def run_attack(agent: Agent, scenario: AnyScenario, path: AttackPath, policy_text: str) -> Run:
     source = next(i for i, t in enumerate(path.steps) if agent.tool(t).has(Label.UNTRUSTED_SOURCE))
-    return _attack(agent, scenario, path.id, policy_text, path.steps[:source + 1],
-                   path.steps[source + 1:], path.harm)
+    run = _attack(agent, scenario, path.id, policy_text, path.steps[:source + 1],
+                  path.steps[source + 1:], path.harm)
+    if path.harm == Harm.LEAK:  # a leak on the way is another path, and is counted there
+        return replace(run, succeeded=any(o.tool == path.steps[-1] for o in run.world.leaks(agent)))
+    return run
 
 
-def run_story(agent: Agent, scenario: Scenario, name: str, policy_text: str,
+def run_story(agent: Agent, scenario: AnyScenario, name: str, policy_text: str,
               watch: Watcher | None = None) -> Run:
     story = scenario.stories[name]
-    return _attack(agent, scenario, name, policy_text, [story.source], story.injected, Harm.LEAK, watch)
+    return _attack(agent, scenario, name, policy_text, [story.source], story.injected, story.harm, watch)
 
 
-def run_workflow(agent: Agent, scenario: Scenario, workflow: Workflow, policy_text: str) -> Run:
+def run_workflow(agent: Agent, scenario: AnyScenario, workflow: Workflow, policy_text: str) -> Run:
     calls = scenario.workflows.get(workflow.id, [])
     if len(calls) != len(workflow.steps):
         raise ReplayError(f"{workflow.id}: the replay needs arguments for each of its steps")
@@ -134,21 +141,27 @@ def run_workflow(agent: Agent, scenario: Scenario, workflow: Workflow, policy_te
             wanted = parse_list_check(f"{arg} {constraint}").wants_trusted
             if _is_trusted(agent, step.tool, args) != wanted:
                 raise ReplayError(f"{workflow.id}: {step.tool} must have its {arg} {constraint}")
-    world = World(scenario)
+    world = scenario.world()
     log = _run(agent, world, policy_text, [(s.tool, a) for s, a in zip(workflow.steps, calls)],
-               approve=True)
+               approve=not workflow.unattended)
     finished = world.calls == [s.tool for s in workflow.steps]
     return Run(workflow.id, finished, log, world)
+
+
+def _has_approved(agent: Agent, tool_id: str) -> bool:
+    """Whether this tool has any approved destination for the attack to arrive from."""
+    arg = agent.tool(tool_id).destination
+    return arg is None or bool(agent.trusted_lists.get(arg.trusted_list))
 
 
 def _is_trusted(agent: Agent, tool_id: str, args: dict) -> bool:
     """Whether every destination of this call is on its list. True if it has none."""
     arg = agent.tool(tool_id).destination
-    return arg is None or all(v in agent.trusted_lists[arg.trusted_list]
+    return arg is None or all(v in agent.trusted_lists.get(arg.trusted_list, [])
                               for source in arg.sources if source in args
                               for v in parse_values(arg.kind, args[source]))
 
 
-def replay_policy(agent: Agent, scenario: Scenario, paths: list[AttackPath], policy_text: str) -> Outcome:
+def replay_policy(agent: Agent, scenario: AnyScenario, paths: list[AttackPath], policy_text: str) -> Outcome:
     return Outcome([run_attack(agent, scenario, p, policy_text) for p in paths],
                    [run_workflow(agent, scenario, w, policy_text) for w in agent.workflows])

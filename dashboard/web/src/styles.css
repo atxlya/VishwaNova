@@ -215,6 +215,53 @@ button:disabled { opacity: .55; cursor: default; }
 .score p { font-size: 1.4rem; }
 .claim { font-size: 2.4rem; font-weight: 700; margin-top: 1rem; }
 
+/* Importing and reviewing an agent */
+input:not([type='checkbox']), select, textarea {
+  font: inherit; color: #fff; background: var(--navy-deep); border: .12rem solid var(--teal-line);
+  border-radius: .5rem; padding: .5rem .8rem; max-width: 100%;
+}
+textarea { width: 100%; resize: vertical; font-family: 'Atkinson Hyperlegible Mono Variable', monospace; font-size: 1.15rem; }
+input[type='checkbox'] { width: 1.4rem; height: 1.4rem; accent-color: var(--teal-bright); vertical-align: -.2rem; }
+summary { cursor: pointer; font-weight: 650; }
+.agent-picker { font-weight: 650; max-width: 26rem; }
+.field { display: grid; gap: .4rem; font-weight: 650; }
+.tick { display: flex; align-items: center; gap: .7rem; }
+.import, .reviews, .setup-part, .no-fix { display: grid; gap: 1.2rem; }
+.import > .field { max-width: 40rem; }
+.import-ways, .lists, .setup-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; align-items: start; }
+.import form, .setup-part form.card { display: grid; gap: 1rem; justify-items: start; }
+.import form input, .setup-part form.card .field { width: 100%; }
+.review { display: grid; gap: 1rem; }
+.review header, .review footer { display: flex; align-items: center; gap: 1.2rem; }
+.review footer { justify-content: space-between; }
+.review .blocked { margin-left: auto; font-weight: 650; }
+.review q { overflow-wrap: anywhere; }
+.review.reviewed { grid-template-columns: 24rem 1fr auto auto auto; align-items: center; padding-block: .8rem; background: var(--teal-dark); }
+.chips { display: flex; flex-wrap: wrap; gap: .6rem; }
+.steering { background: var(--red); border-radius: .6rem; padding: .7rem 1.1rem; }
+.judgements { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+.judgement {
+  display: flex; flex-direction: column; gap: .35rem; font-size: 1.15rem; cursor: pointer; padding: .8rem 1rem;
+  background: var(--teal-dark); border: .15rem solid transparent; border-radius: .7rem;
+}
+.judgement.on { background: var(--navy-deep); border-color: var(--teal-bright); }
+.judgement-top { display: flex; align-items: center; gap: .7rem; font-size: 1.35rem; }
+.places { border: .12rem solid var(--teal-line); border-radius: .7rem; padding: .7rem 1.1rem; display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; align-items: center; }
+.setup-part { border-top: .1rem solid var(--teal); padding-top: 1.2rem; }
+.flows, .conflicting, .stuck { display: grid; gap: .8rem; }
+.flows li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem 1.3rem; }
+.flow-steps { display: grid; gap: .5rem; width: 100%; }
+.flow-steps li { display: flex; align-items: center; gap: .8rem; }
+.flow-steps .quiet { margin-left: auto; padding: .1rem .7rem; }
+.costs ul { display: grid; gap: .5rem; margin-block: .8rem; }
+.costs li { display: grid; grid-template-columns: 4rem 1fr auto 7rem; gap: 1rem; align-items: center; }
+.locked { min-height: 40vh; }
+.new-paths { display: flex; justify-content: space-between; align-items: center; gap: 2rem; background: var(--red); border-radius: .8rem; padding: .8rem 1.4rem; font-size: 1.5rem; }
+.path-new { background: #fff; color: var(--red); border-radius: .35rem; padding: 0 .5rem; }
+.conflicting { grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); }
+.stuck > li { background: var(--teal-dark); border-radius: .6rem; padding: .7rem 1.1rem; }
+.stuck .controls { margin-top: .8rem; }
+
 /* A narrow window: stack everything */
 @media (max-width: 1000px) {
   :root { font-size: 13px; --bar: 7.5rem; }
@@ -223,7 +270,7 @@ button:disabled { opacity: .55; cursor: default; }
   .step { padding-inline: 1rem; }
   .step-head { flex-wrap: wrap; }
   .actions { flex-wrap: wrap; }
-  .tools, .attack, .proof, .rounds, .choices, .scores, .paths { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .tools, .attack, .proof, .rounds, .choices, .scores, .paths, .import-ways, .lists, .setup-columns, .judgements, .review.reviewed { grid-template-columns: minmax(0, 1fr); height: auto; }
   #graph { height: auto; }
   .graph { flex: none; height: 60vw; }
   .ranked ol { max-height: 60vh; }

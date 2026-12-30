@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { CallEvent, Control, Decision, Label, RunEvent } from './api'
 
-const LABELS: Record<Label, { name: string; meaning: string; icon: string }> = {
+export const LABELS: Record<Label, { name: string; meaning: string; icon: string }> = {
   untrusted_source: {
     name: 'Outside content',
     meaning: 'A stranger can write what this tool reads.',

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .destinations import DestinationError, parse_values
-from .models import Action, Agent, Policy, Tool
+from .models import Action, Agent, ArgKind, Policy, Tool
 from .paths import State
 from .policy import read_policy, strictest_rule
 
@@ -121,6 +121,9 @@ class Gateway:
             raise DestinationError("the call has an argument the tool does not declare")
         trusted, shown = {}, {}
         for arg in tool.args:
+            if arg.kind == ArgKind.ANY:
+                shown[arg.name] = "[hidden]"
+                continue
             values = [v for source in arg.sources if source in args
                       for v in parse_values(arg.kind, args[source])]
             if arg.trusted_list is None:

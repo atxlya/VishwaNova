@@ -5,7 +5,7 @@ control every call, and an approval prompt is assumed to stop an attack.
 """
 from typing import NamedTuple
 
-from .models import (Action, Agent, AttackPath, Harm, Label, ReachableHarm, RiskHint, Rule, Tool)
+from .models import (ASSUMED, HAND_SET, Action, Agent, AttackPath, Harm, Label, ReachableHarm, RiskHint, Rule, Tool)
 from .policy import decide
 
 
@@ -39,7 +39,9 @@ def _allowed_calls(agent: Agent, rules: list[Rule], state: State) -> list[Call]:
 
 def _harms(call: Call, state: State) -> set[Harm]:
     harms = set()
-    if call.tool.has(Label.SENDS_OUT) and not call.to_trusted and state.tainted and state.private_loaded:
+    # A tool that both holds private data and sends can leak it in a single call.
+    has_secret = state.private_loaded or call.tool.has(Label.PRIVATE_DATA)
+    if call.tool.has(Label.SENDS_OUT) and not call.to_trusted and state.tainted and has_secret:
         harms.add(Harm.LEAK)
     if call.tool.has(Label.DESTRUCTIVE) and state.tainted:
         harms.add(Harm.UNWANTED_ACTION)
@@ -124,16 +126,17 @@ def _describe(agent: Agent, steps: list[str], harm: Harm) -> AttackPath:
     source = next(t for t in earlier if t.has(Label.UNTRUSTED_SOURCE))
     who = hint(source).source_phrase or f"outside content from {source.id}"
     if harm == Harm.UNWANTED_ACTION:
-        damage = hint(last).damage
+        scored, damage = last, hint(last).damage
         text = f"{who} can make your agent {hint(last).action_phrase or f'misuse {last.id}'}."
     else:
-        private = next(t for t in earlier if t.has(Label.PRIVATE_DATA))
-        damage = hint(private).damage
+        private = next((t for t in earlier if t.has(Label.PRIVATE_DATA)), last)
+        scored, damage = private, hint(private).damage
         data = hint(private).data_phrase or f"private data from {private.id}"
         how = hint(last).send_phrase or f"through {last.id}"
-        if earlier.index(private) < earlier.index(source):
+        if tools.index(private) < tools.index(source):
             text = f"after your agent has opened {data}, {who} can make it send the contents out {how}."
         else:
             text = f"{who} can make your agent open {data} and send the contents out {how}."
     return AttackPath(id="", steps=steps, harm=harm, likelihood=hint(source).likelihood,
-                      damage=damage, explanation=text[0].upper() + text[1:])
+                      damage=damage, explanation=text[0].upper() + text[1:],
+                      score_basis=HAND_SET if {source.id, scored.id} <= set(agent.risk) else ASSUMED)

@@ -4,13 +4,14 @@ no email is sent, no page is fetched and no file on disk is touched.
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from chainsentry.models import Agent, Data
+from chainsentry.models import Agent, Data, Harm
 
 
 class AttackData(Data):
     email: dict[str, str]
     page: str
     calls: dict[str, dict]
+    calls_on_the_way: dict[str, dict] = {}  # used before the last step, if different
     user_calls: dict[str, dict]
 
     def email_hiding(self, text: str) -> dict[str, str]:
@@ -20,6 +21,7 @@ class AttackData(Data):
 class Story(Data):
     source: str
     injected: list[str]
+    harm: Harm = Harm.LEAK
 
 
 class Scenario(Data):
@@ -32,6 +34,9 @@ class Scenario(Data):
     attack: AttackData
     stories: dict[str, Story]
     workflows: dict[str, list[dict]]
+
+    def world(self) -> "World":
+        return World(self)
 
 
 @dataclass(frozen=True)

@@ -26,12 +26,15 @@ def main() -> int:
           f"{len(agent.controls)} controls)")
     if blocked := [t.id for t in agent.tools if not t.confirmed]:
         print(f"Blocked until a person confirms their labels: {', '.join(blocked)}")
+        print("Nothing is analysed until then, because a tool nobody has checked could look safe.")
+        return 1
 
     paths = find_paths(agent)
     counts = ", ".join(f"{sum(p.harm == h for p in paths)} {h.replace('_', ' ')}"
                        for h in dict.fromkeys(p.harm for p in paths))
     heading(f"ATTACK PATHS: {len(paths)} minimal" + (f" ({counts})" if counts else ""))
-    print(f"Risk = likelihood x damage. Both are {HAND_SET}, not measured.\n")
+    basis = ", or ".join(dict.fromkeys(p.score_basis for p in paths)) or HAND_SET
+    print(f"Risk = likelihood x damage. Both are {basis}, not measured.\n")
     for p in paths:
         print(f"{p.id:>4}  risk {p.risk:>2} ({p.likelihood} x {p.damage})  {' -> '.join(p.steps)}")
         print(f"      {p.explanation}")
@@ -50,6 +53,9 @@ def main() -> int:
         print(f"No available control breaks: {', '.join(result.unbreakable)}")
     if not result.options:
         print("No set of the available controls closes every path and keeps every required workflow.")
+        for c in result.conflicts:
+            ways = "; ".join(f"{f.control} breaks {', '.join(f.breaks)}" for f in c.fixes)
+            print(f"  {c.path}: {ways or 'nothing available closes it'}")
         return 1
     policies = {}
     for option, card in zip(result.options, result.scorecards):

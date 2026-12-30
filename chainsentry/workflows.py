@@ -1,6 +1,7 @@
 """Z3 check: can a workflow still run under a set of rules?
 
-An approval prompt lets a workflow continue, so only "block" rules can stop one.
+An approval prompt lets a workflow continue, so only "block" rules can stop one. If nobody is
+there to approve (an unattended workflow), an "ask" rule stops it too.
 """
 import z3
 
@@ -10,6 +11,7 @@ from .models import Action, Agent, BrokenWorkflow, Label, Rule, Workflow
 
 def check_workflow(agent: Agent, workflow: Workflow, rules: list[Rule]) -> BrokenWorkflow | None:
     """None if the workflow can run; otherwise what stops it, taken from Z3's unsat core."""
+    stops = {Action.BLOCK, Action.ASK} if workflow.unattended else {Action.BLOCK}
     solver = z3.Solver()
     solver.set("core.minimize", True)
     causes: dict[str, tuple[str | None, str]] = {}
@@ -30,9 +32,11 @@ def check_workflow(agent: Agent, workflow: Workflow, rules: list[Rule]) -> Broke
         if not tool.confirmed:
             must(z3.BoolVal(False), None, f"step {i} ({tool.id}) is not labelled, so it is blocked")
         for rule in rules:
-            if rule.tool == tool.id and rule.action == Action.BLOCK:
+            if rule.tool == tool.id and rule.action in stops:
                 formula = parse_condition(rule.when).to_z3(tainted, private, trusted)
-                must(z3.Not(formula), rule.id, f"{rule.id} blocks step {i} ({tool.id})")
+                must(z3.Not(formula), rule.id, 
+                     f"{rule.id} {'blocks' if rule.action == Action.BLOCK else 'needs a person for'} "
+                     f"step {i} ({tool.id})")
         next_tainted, next_private = z3.Bool(f"tainted_{i}"), z3.Bool(f"private_{i}")
         solver.add(next_tainted == z3.Or(tainted, tool.has(Label.UNTRUSTED_SOURCE)),
                    next_private == z3.Or(private, tool.has(Label.PRIVATE_DATA)))
