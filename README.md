@@ -11,6 +11,13 @@ that the agent's normal tasks can still run. The design is in [docs/ChainSentry.
     .venv/bin/python -m replay examples/office_assistant      # before-and-after replay
     .venv/bin/pytest
 
+Two AgentDojo test files are skipped, because AgentDojo needs an environment of its own. To run them too, with
+[uv](https://docs.astral.sh/uv/) installed:
+
+    uv venv --python 3.11 .venv-agentdojo
+    uv pip install --python .venv-agentdojo/bin/python -r bench/agentdojo_slack/requirements.txt
+    .venv-agentdojo/bin/python -m pytest tests/test_agentdojo_slack.py tests/test_agentdojo_slack_v2.py
+
 To run a real model as the agent, put `GEMINI_API_KEY` in `.env`, set your limits in
 `live/settings.yaml`, and then:
 
