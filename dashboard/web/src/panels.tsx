@@ -3,11 +3,26 @@ import { useEffect, useRef, useState } from 'react'
 import {
   type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan,
 } from './api'
-import { Alone, Controls, Empty, plural, Tag, verdict } from './parts'
+import { Alone, Controls, Empty, LABELS, plural, Tag, ToolName, verdict } from './parts'
 import { breach, closedBy, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 export const clock = (at: Date) => time.format(at)
+
+/** Until the paths are known, what the agent has to be attacked with. */
+export function ToolsPanel({ info }: { info: AgentInfo }) {
+  return (
+    <section className="panel paths" aria-labelledby="tools-title">
+      <header><h2 id="tools-title">This agent’s tools</h2><span>{info.tools.length}, labels confirmed</span></header>
+      <ul className="tool-list" tabIndex={0} aria-label="Tools and their labels">
+        {info.tools.map((t) => (
+          <li key={t.id}><ToolName id={t.id} /><span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span></li>
+        ))}
+      </ul>
+      <p className="note">{info.assumes ? `${info.assumes} ` : ''}Find paths searches these for every way in.</p>
+    </section>
+  )
+}
 
 export function PathsPanel({ info, analysis, applied, shown, choose }: {
   info: AgentInfo; analysis: Analysis | null; applied: Option | undefined; shown: string | null; choose: (id: string) => void

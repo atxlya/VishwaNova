@@ -50,6 +50,8 @@ numbers: `docs/worked_example.py`.
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
   `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node
   or network. Neither may name a tool or a control, or hold a result.
+  `evidence.py` counts the Evidence view from `live_runs/` and `bench/agentdojo_slack/results/`. The
+  worked example there is computed when asked. The three results are never added together.
 - `examples/office_assistant/`: the agent as data. Risk scores and costs there are hand-set.
   `trusted_lists.yaml` is set by a person and never filled from tool results.
   `replay.yaml` is the made-up world and the attacker's calls. `live.yaml` is the prompt, the tool

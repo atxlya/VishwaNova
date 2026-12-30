@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import unquote
@@ -45,6 +46,8 @@ from replay.generated import GeneratedScenario, generate_scenario
 from replay.runner import (AnyScenario, Outcome, Run, Watcher, alone_text, hidden_text, load_scenario, replay_policy,
                            run_attack, run_story, run_workflow)
 from replay.variant import load_variant
+
+from . import evidence
 
 STATIC = Path(__file__).parent / "static"
 STORY = "main"
@@ -102,7 +105,8 @@ class Subject:
 
 def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry",
                variants: Iterable[Path] = (), start_live: Callable[..., LiveRunner] = live_runner,
-               live_runs: Path | None = None, saved_runs: Path = records.RUNS) -> FastAPI:
+               live_runs: Path | None = None, saved_runs: Path = records.RUNS,
+               benchmark: Path = evidence.BENCHMARK) -> FastAPI:
     example = load_agent(folder)
     # Read-only agents. A variant goes by its folder's name, which has a "_" and so is never an imported agent's id.
     built_in = {None: (example, load_scenario(folder))}
@@ -291,10 +295,9 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
                 time.sleep(pause / 3)
         return _stream(work)
 
-    @app.post("/api/options/{option_id}/validate")
-    def validate(option_id: str, s: Subject = Depends(subject)):
+    def scorecard(s: Subject, policy: str) -> dict:
         before, after = (replay_policy(s.agent, s.scenario, s.paths, text)
-                         for text in (policy_yaml(s.agent, []), option_policy(s, option_id)))
+                         for text in (policy_yaml(s.agent, []), policy))
         return {"runs": sum(len(o.attacks) + len(o.workflows) for o in (before, after)),
                 "generated": s.record is not None,
                 **{name: {"attacks_succeeded": o.attacks_succeeded, "attacks": len(o.attacks),
@@ -303,6 +306,21 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
                           "approvals_in_attacks": sum(r.prompts for r in o.attacks),
                           "alone": [alone_text(a) for a in o.alone]}
                    for name, o in (("before", before), ("after", after))}}
+
+    @app.post("/api/options/{option_id}/validate")
+    def validate(option_id: str, s: Subject = Depends(subject)):
+        return scorecard(s, option_policy(s, option_id))
+
+    @app.get("/api/evidence")
+    def all_evidence():
+        """Three results side by side and never added up. It sends nothing, so it works offline."""
+        s = subject(None)
+        option = next(iter(plan(s).options), None)
+        return {"example": option and {"agent": s.agent.id, "date": datetime.now(timezone.utc).isoformat(),
+                                       "cost": option.total_cost, "rules": option.controls,
+                                       **scorecard(s, policy_yaml(s.agent, option.controls))},
+                "live": evidence.live(example, saved_runs) if live else None,
+                "agentdojo": evidence.agentdojo(benchmark)}
 
     @app.get("/api/live/results")
     def live_results():

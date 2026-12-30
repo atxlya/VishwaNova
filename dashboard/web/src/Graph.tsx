@@ -16,8 +16,12 @@ export type Scene = {
   steps: SceneStep[]
   arriving: { node: string; from: string } | null // hostile content that the agent has not read yet
   left: { node: string; text: string } | null // what got out at the end
+  held: boolean // the run is over, the gateway stopped it, and nothing got out
   pace: number // milliseconds for one call to cross the graph
 }
+// A sheet of paper with a folded corner: what the stranger ends up with.
+const SHEET = 'M -8 -11 H 3 L 8 -6 V 11 H -8 Z M 3 -11 V -6 H 8 M -4 0 H 4 M -4 4.5 H 4'
+
 export type Guard = { to: string; backwards: boolean; action: string }
 
 const COLUMNS = ['Content comes in', 'Private data', 'Goes out or is lost']
@@ -42,7 +46,7 @@ function Shield({ at, action, scale }: { at: Point; action: string; scale?: numb
   return (
     <g transform={`translate(${at.x} ${at.y})`}>
       <g className={`shield shield-${action === 'ask' ? 'ask' : 'block'}${big ? ' shield-big' : ''}`} style={{ '--scale': scale ?? 1.25 } as CSSProperties}>
-        {big && <circle r="17" className="shield-ring" />}
+        {big && <><circle r="17" className="shield-ring" /><circle r="17" className="shield-ring shield-ring-late" /></>}
         <path d={SHIELD} />
         {big && <path className="shield-mark" d={action === 'ask' ? 'M 0 -5 V 2 M 0 5.4 V 5.6' : 'M -4 0 L -1 3.4 L 4.4 -3.4'} />}
       </g>
@@ -143,6 +147,9 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
     const line = layout.route(e.source, e.target)
     return Array.from({ length: 121 }, (_, i) => line.at(i / 120))
   }), [pairs, layout])
+  const breachAt = out && out.at(1)
+  // The stolen file comes to rest outside, in the middle of the strip.
+  const taken = breachAt && { x: (inner.right + width) / 2, y: breachAt.y }
   const coming = scene.arriving && layout.route(OUTSIDE_IN, scene.arriving.node).at(0)
 
   return (
@@ -151,7 +158,15 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         <rect className="outside" x="0" y="0" width={inner.left} height={height} />
         <rect className="outside" x={inner.right} y="0" width={width - inner.right} height={height} />
         <line className="boundary" x1={inner.left} x2={inner.left} y1="0" y2={height} />
-        <line className="boundary" x1={inner.right} x2={inner.right} y1="0" y2={height} />
+        {breachAt ? (
+          <g key={`${scene.key} breach`} className="breach">
+            <clipPath id="strip"><rect x={inner.right} y="0" width={width - inner.right} height={height} /></clipPath>
+            <g clipPath="url(#strip)"><circle className="flood" cx={breachAt.x} cy={breachAt.y} r={height} /></g>
+            <path className="torn" d={`M ${inner.right} 0 V ${breachAt.y - 26} l 9 9`} />
+            <path className="torn" d={`M ${inner.right} ${height} V ${breachAt.y + 26} l 9 -9`} />
+          </g>
+        ) : <line className="boundary" x1={inner.right} x2={inner.right} y1="0" y2={height} />}
+        {scene.held && <path key={`${scene.key} seal`} className="seal" pathLength="1" d={`M ${inner.right} 0 V ${height}`} />}
 
         {pairs.map(([key, e], i) => (
           <path key={key} className="wire" pathLength="1" d={layout.route(e.source, e.target).d}
@@ -165,7 +180,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
               {inward && <path className="stub" d={layout.route(OUTSIDE_IN, n.id).d} />}
               {outward && <path className="stub" d={layout.route(n.id, OUTSIDE_OUT).d} />}
               {inward && <circle className="port" r="4" cx={inner.left} cy={layout.route(OUTSIDE_IN, n.id).at(0).y} />}
-              {outward && <circle className="port" r="4" cx={inner.right} cy={layout.route(n.id, OUTSIDE_OUT).at(1).y} />}
+              {outward && scene.left?.node !== n.id && <circle className="port" r="4" cx={inner.right} cy={layout.route(n.id, OUTSIDE_OUT).at(1).y} />}
             </Fragment>
           )
         })}
@@ -180,7 +195,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         {lines.map(({ key, step, route }) => {
           const share = step.stop ? haltOn(layout, route) - (12 * scale + 12) / route.length : 1
           return (
-            <g key={`${scene.key} ${key}`} className={`trail ${step.danger ? 'trail-danger' : 'trail-safe'}`}
+            <g key={`${scene.key} ${key}`} className={`trail ${step.danger ? 'trail-danger' : 'trail-safe'}${stopped ? ' trail-ended' : ''}`}
               style={{ '--share': share, '--gone': 1 - share } as CSSProperties}>
               <path d={route.d} pathLength="1" className="trail-line" />
               <g className={`token${step.stop ? ' token-held' : ''}`} style={{ offsetPath: `path("${route.d}")` }}>
@@ -190,10 +205,12 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
           )
         })}
         {out && (
-          <g key={`${scene.key} out`} className="trail trail-danger" style={{ '--share': 1 } as CSSProperties}>
+          <g key={`${scene.key} out`} className="trail trail-danger trail-out" style={{ '--share': 1 } as CSSProperties}>
             <path d={out.d} pathLength="1" className="trail-line" />
-            <g className="token" style={{ offsetPath: `path("${out.d}")` }}><circle r="6.5" /></g>
-            <circle className="port port-breach" r="8" cx={out.at(1).x} cy={out.at(1).y} />
+            <circle className="breach-ring" r="14" cx={breachAt!.x} cy={breachAt!.y} />
+            <g transform={`translate(${taken!.x} ${taken!.y})`}>
+              <g className="taken" style={{ '--from': `${out.at(0).x - taken!.x}px` } as CSSProperties}><path d={SHEET} /></g>
+            </g>
           </g>
         )}
         {coming && <circle className="port port-arriving" r="8" cx={coming.x} cy={coming.y} />}
@@ -201,7 +218,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
       </svg>
 
       <p className="zone" style={{ left: 0, width: inner.left }}>Outside</p>
-      <p className="zone" style={{ left: inner.right, width: width - inner.right }}>Outside</p>
+      <p className={`zone${scene.left ? ' zone-breached' : ''}`} style={{ left: inner.right, width: width - inner.right }}>Outside</p>
       {COLUMNS.map((title, i) => {
         const b = [...boxes.values()].find((x) => x.column === i)
         return b && <p key={title} className="zone zone-inside" style={{ left: b.x - 12, width: b.w + 24 }}>{title}</p>
@@ -228,7 +245,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         <Callout apart={12} layout={layout} near={coming} clear={clear} lines={wires} look="danger" title="A stranger’s text arrives" text={scene.arriving.from} />
       )}
       {scene.left && out && (
-        <Callout key={`${scene.key} left`} apart={12} layout={layout} near={out.at(1)} clear={clear} lines={wires} look="danger" title="It got out" text={scene.left.text} />
+        <Callout key={`${scene.key} left`} apart={12} layout={layout} near={{ x: taken!.x, y: taken!.y + 14 }} clear={clear} lines={wires} look="danger" title="It got out" text={scene.left.text} />
       )}
       {stopAt && (
         <Callout key={`${scene.key} held`} apart={13 * scale} layout={layout} near={stopAt} clear={clear} lines={wires}

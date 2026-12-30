@@ -1,10 +1,10 @@
 /** The control room: one screen that runs the whole story, one real step at a time. */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type AgentInfo, type Analysis, type LiveResults, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
+import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
 import { Graph } from './Graph'
-import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab } from './panels'
+import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab, ToolsPanel } from './panels'
 import { plural, Tag, ToolName, verdict } from './parts'
-import { Decision, PolicyFile, SavedRuns, Scorecard } from './overlays'
+import { Decision, PolicyFile, Scorecard } from './overlays'
 import {
   blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
   type Stage, STAGES, tasksIn,
@@ -12,13 +12,12 @@ import {
 
 type Focus = { on: 'run'; id: number } | { on: 'path'; id: string } | null
 
-export function ControlRoom({ info, live: real, bar, setup, reset }: {
-  info: AgentInfo; live: boolean; bar: (status: ReactNode) => ReactNode; setup: () => void; reset: () => void
+export function ControlRoom({ info, live: real, bar, setup, reset, evidence }: {
+  info: AgentInfo; live: boolean; bar: (status: ReactNode) => ReactNode; setup: () => void; reset: () => void; evidence: () => void
 }) {
   const analysis = useAnswer<Analysis>('/api/analyse')
   const fix = useAnswer<Plan>('/api/optimise')
   const live = useLiveRun()
-  const saved = useAnswer<LiveResults>('/api/live/results', 'GET')
   const [runs, setRuns] = useState<Run[]>([])
   const [log, setLog] = useState<Logged[]>([])
   const [chosen, setChosen] = useState<string | null>(null)
@@ -26,7 +25,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   const [focus, setFocus] = useState<Focus>(null)
   const [tab, setTab] = useState<Tab>('attack')
   const [opened, setOpened] = useState<string | null>(null)
-  const [over, setOver] = useState<'fix' | 'file' | 'score' | 'saved' | null>(null)
+  const [over, setOver] = useState<'fix' | 'file' | 'score' | null>(null)
   const next = useRef(1)
   const main = useRef<HTMLButtonElement>(null)
 
@@ -134,11 +133,24 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
-  const words = over === 'saved' ? { look: 'plain' as const, title: 'Saved runs of a real model', detail: 'Recorded earlier, and counted again just now.' } : headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
+  const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: over === 'score' ? score.data : null, compared: over === 'fix', failed: real && !!live.error && !live.running })
   // The step whose result is on the screen now. The button already names the next one.
-  const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply' : over === 'saved' ? null
+  const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
     : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
-  const error = live.error ?? analysis.error ?? fix.error ?? score.error ?? saved.error
+  const error = live.error ?? analysis.error ?? fix.error ?? score.error
+  // Before anything has run there is nothing to report, so the panels wait and one sentence takes their place.
+  const intro = !runs.length && !found
+  const started = useRef(!intro)
+  useEffect(() => {
+    if (!intro && !started.current) main.current?.focus()
+    started.current = !intro
+  }, [intro])
+  const button = (
+    <button ref={main} className="main" aria-disabled={busy} onClick={step}>
+      {busy ? (STAGES[at]?.doing ?? 'Working…') : STAGES[at]?.name
+        ?? (stage === 'again' || !info.imported ? 'Start again' : stage === 'conflict' ? 'Change workflows' : 'Review agent')}
+    </button>
+  )
   const again = !busy && !over && (focusedRun?.done && (focusedRun.kind === 'attack' ? !applied : focusedRun.option === applied?.id)) ? focusedRun.kind : null
 
   return (
@@ -146,26 +158,26 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
       {bar(
         <div className="status" role="status">
           <span className={`protection ${safe ? 'is-safe' : 'is-open'}`}><i aria-hidden="true" />{safe ? 'Paths closed' : 'Unprotected'}</span>
-          <span className="stat"><span>Open attack paths</span><b className={open ? 'bad' : open === 0 ? 'good' : 'unknown'}>{open ?? 'Not searched'}</b></span>
-          <span className="stat"><span>Normal tasks working</span><b className={!finished.length ? 'unknown' : tasks && tasks.done && finished.every((t) => t.finished) ? 'good' : ''}>
-            {finished.length ? `${finished.filter((t) => t.finished).length} of ${info.workflows.length}` : 'Not run'}</b></span>
+          {!intro && <><span className="stat"><span>Open paths</span><b className={open ? 'bad' : open === 0 ? 'good' : 'unknown'}>{open ?? 'Not searched'}</b></span>
+          <span className="stat"><span>Normal tasks</span><b className={!finished.length ? 'unknown' : tasks && tasks.done && finished.every((t) => t.finished) ? 'good' : ''}>
+            {finished.length ? `${finished.filter((t) => t.finished).length} of ${info.workflows.length}` : 'Not run'}</b></span></>}
         </div>)}
-      <main className="deck" id="main">
+      <main className={`deck${intro ? ' deck-intro' : ''}`} id="main">
         <div className="left">
-          <PathsPanel info={info} analysis={found} applied={applied} shown={focusedPath?.id ?? null} choose={(id) => { setOver(null); setFocus({ on: 'path', id }) }} /></div>
+          {intro ? <Intro info={info} real={real} error={error} button={button} />
+            : !found ? <ToolsPanel info={info} />
+            : <PathsPanel info={info} analysis={found} applied={applied} shown={focusedPath?.id ?? null} choose={(id) => { setOver(null); setFocus({ on: 'path', id }) }} />}
+        </div>
         <section className="stage" aria-label="Live graph">
-          <header className={`now now-${words.look}`}>
+          {!intro && <><header className={`now now-${words.look}`}>
             <div className="now-words" aria-live="polite">
               <h2>{words.title}</h2>
               <p>{error ? <span role="alert" className="bad">{error}</span> : words.detail}</p>
             </div>
             <div className="now-do">
-              {real && <button className="quiet" onClick={() => { void saved.ask(); setOver('saved') }}>Saved runs</button>}
+              {real && <button className="quiet" onClick={evidence}>Saved runs</button>}
               {again && <button className="quiet" onClick={() => void execute(again)}>Run again</button>}
-              <button ref={main} className="main" aria-disabled={busy} onClick={step}>
-                {busy ? (STAGES[at]?.doing ?? 'Working…') : STAGES[at]?.name
-                  ?? (stage === 'again' || !info.imported ? 'Start again' : stage === 'conflict' ? 'Change workflows' : 'Review agent')}
-              </button>
+              {button}
             </div>
           </header>
           <ol className="track" aria-label="Steps">
@@ -174,31 +186,45 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
               const past = at < 0 ? stage === 'again' : i < at
               return <li key={s.id} className={here ? 'here' : past ? 'past' : ''} aria-current={here ? 'step' : undefined}>{s.name}</li>
             })}
-          </ol>
+          </ol></>}
           <div className="view">
             <div className="view-graph" inert={over !== null}>
               <Graph nodes={info.nodes} edges={found?.edges ?? []} guards={guards} scene={scene} />
             </div>
             {over === 'fix' && plan && option && <Decision plan={plan} option={option} info={info} close={closeOver} />}
             {over === 'file' && applied && <PolicyFile option={applied} url={policyUrl} close={closeOver} />}
-            {over === 'saved' && saved.data && <SavedRuns results={saved.data} close={closeOver} />}
             {over === 'score' && score.data && <Scorecard scores={score.data} info={info} live={real} close={closeOver} />}
           </div>
         </section>
-        <div className="right">
+        {!intro && <div className="right">
           {entry ? <EventPanel entry={entry} close={closeEvent} />
             : <StoryPanel tab={tab} setTab={setTab} info={info} attack={attack} replay={replay} tasks={tasks} plan={plan}
               option={option} applied={applied} setup={setup} policyUrl={policyUrl}
               compare={() => setOver('fix')} viewFile={() => setOver('file')}
               choose={(id) => { if (!live.running) { setChosen(id); setApplied(null); setOver('fix'); setFocus(null) } }} />}
-        </div>
+        </div>}
       </main>
-      <Timeline log={log} opened={opened} choose={(l) => {
+      {!intro && <Timeline log={log} opened={opened} choose={(l) => {
         setOpened(l.key)
         setOver(null)
         if (l.run.kind !== 'tasks') setFocus({ on: 'run', id: l.run.id })
-      }} />
+      }} />}
     </div>
+  )
+}
+
+/** The first screen: what this is, and what to press. Every fact about the agent is its own. */
+function Intro({ info, real, error, button }: { info: AgentInfo; real: boolean; error: string | null; button: ReactNode }) {
+  return (
+    <section className="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title">ChainSentry finds ways a stranger could hijack your AI agent, then picks the cheapest rules that close them without breaking its normal work.</h2>
+      <p>{!info.has_attack ? 'Press Find paths to see what a stranger could do to this agent.'
+        : <>Press <b>Run attack</b> to watch what {info.imported ? 'one piece of outside text' : 'one stranger’s email'} does to this agent{real && ' with a real model in charge'}.</>}</p>
+      {button}
+      {error && <p className="error" role="alert">{error}</p>}
+      <p className="intro-agent"><b translate="no">{info.id}</b> has {plural(info.tools.length, 'tool')}{info.workflows.length > 0
+        && <> and {plural(info.workflows.length, 'normal task')} that must keep working</>}. {info.assumes}</p>
+    </section>
   )
 }
 

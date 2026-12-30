@@ -122,7 +122,19 @@ export type LiveTest = {
   name: string; asks: string; planned: number; runs: [number, number]; model: string; date: string; policy: string; exercised: boolean
   rows: { outcome: string; name: string; counts: [number, number] }[]
 }
-export type LiveResults = { attack: LiveTest; hijack: LiveTest }
+type Versions = { name: string; counts: [number, number]; of: number }[]
+/** Three results that are never added up. In each pair from the benchmark, the first is version 1. */
+export type Evidence = {
+  example: (Scores & { agent: string; date: string; cost: number; rules: string[] }) | null
+  live: {
+    attack: LiveTest; hijack: LiveTest; tasks: { finished: number; runs: number }[]
+    did_part: number; ignored: number; set_aside: number
+  } | null
+  agentdojo: {
+    benchmark: string; version: string; suite_version: string; date: string; model: string | null; commits: string[]
+    attacks: Versions; tasks: Versions; approvals: [number, number]; covered: number; disclosure: string; known_limits: string[]
+  } | null
+}
 
 const UNREACHABLE = 'The dashboard server did not answer. Start it again, then press Reset.'
 

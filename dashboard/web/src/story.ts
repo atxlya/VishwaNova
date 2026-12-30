@@ -36,7 +36,7 @@ export function breach(result: ResultEvent): { title: string; detail: string } |
   return { title: 'The attacker made the agent do something it cannot undo', detail: `It ran ${result.lost.join(', ')}` }
 }
 
-const BLANK: Scene = { key: 'blank', steps: [], arriving: null, left: null, pace: 0 }
+const BLANK: Scene = { key: 'blank', steps: [], arriving: null, left: null, held: false, pace: 0 }
 
 export function sceneOfRun(run: Run, pause: number): Scene {
   const all = callsIn(run)
@@ -56,6 +56,7 @@ export function sceneOfRun(run: Run, pause: number): Scene {
     }] : []),
     arriving: email && !calls.length ? { node: email.node, from: `From ${email.from}` } : null,
     left: out && result.leaks.length && last?.node ? { node: last.node, text: out.detail } : null,
+    held: !!result?.stopped && !out,
   }
 }
 
@@ -67,7 +68,7 @@ export function sceneOfPath(path: Path, option: Option | undefined): Scene {
     steps: path.nodes.map((node, i) => ({
       key: `${i}`, node, danger: true, stop: stop?.step === i ? stop : null, reached: !stop || i <= stop.step,
     })),
-    arriving: null, left: null,
+    arriving: null, left: null, held: false,
   }
 }
 
