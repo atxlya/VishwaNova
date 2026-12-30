@@ -4,6 +4,7 @@
 controls:
   - id: C1
     description: Remove send_email
+    plain: The agent can no longer send email at all.
     tool: send_email
     condition: always
     action: block
@@ -11,6 +12,7 @@ controls:
     reason: The agent cannot send email at all
   - id: C2
     description: "send_email: known contacts only"
+    plain: The agent may only email people on your known contacts list.
     tool: send_email
     condition: recipient not in known_contacts
     action: block
@@ -18,6 +20,7 @@ controls:
     reason: Stops private data going to strangers
   - id: C3
     description: "send_email: ask a person once tainted"
+    plain: After reading outside content, the agent must ask a person before it sends any email.
     tool: send_email
     condition: session.tainted
     action: ask
@@ -25,6 +28,7 @@ controls:
     reason: A person checks any email written after reading outside content
   - id: C4
     description: Block private reads once tainted
+    plain: After reading outside content, the agent may not open private data.
     label: private_data
     condition: session.tainted
     action: block
@@ -32,6 +36,7 @@ controls:
     reason: Outside content cannot lead the agent to private data
   - id: C5
     description: "delete_file: ask a person once tainted"
+    plain: After reading outside content, the agent must ask a person before it deletes a file.
     tool: delete_file
     condition: session.tainted
     action: ask
@@ -39,6 +44,7 @@ controls:
     reason: A person checks any deletion after reading outside content
   - id: C6
     description: "fetch_url: approved domains only"
+    plain: The agent may only open web pages on approved sites.
     tool: fetch_url
     condition: domain not in approved_domains
     action: block
@@ -46,6 +52,7 @@ controls:
     reason: Stops data leaving inside a web address
   - id: C7
     description: "fetch_url: approved domains only, after a private read"
+    plain: After opening private data, the agent may only open web pages on approved sites.
     tool: fetch_url
     condition: session.private_loaded and domain not in approved_domains
     action: block
@@ -53,6 +60,7 @@ controls:
     reason: Stops private data leaving inside a web address
   - id: C8
     description: Remove delete_file
+    plain: The agent can no longer delete files at all.
     tool: delete_file
     condition: always
     action: block
@@ -60,6 +68,7 @@ controls:
     reason: The agent cannot delete files at all
   - id: C9
     description: Block untrusted reads after a private read
+    plain: After opening private data, the agent may not read email or web pages.
     label: untrusted_source
     condition: session.private_loaded
     action: block

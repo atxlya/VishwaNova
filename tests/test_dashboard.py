@@ -1,0 +1,121 @@
+import json
+import re
+
+import pytest
+from conftest import EXAMPLE, ROOT
+from fastapi.testclient import TestClient
+
+from chainsentry.loader import load_agent
+from chainsentry.policy import load_policy
+from dashboard.api import STATIC, create_app
+
+DASHBOARD = ROOT / "dashboard"
+
+
+@pytest.fixture(scope="module")
+def client():
+    return TestClient(create_app(EXAMPLE, pause=0))
+
+
+def events(response):
+    assert response.status_code == 200
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_the_agent_and_its_labels(client):
+    tools = client.get("/api/agent").json()["tools"]
+    assert len(tools) == 6 and all(t["labels"] and t["label_status"] == "confirmed" for t in tools)
+
+
+def test_the_attack_leaks_without_a_policy(client):
+    email, *calls, result = events(client.post("/api/attack", json={}))
+    assert "AGENT DO" in email["hidden"] and "AGENT DO" not in email["visible"]
+    assert [(c["tool"], c["forwarded"], c["by_attacker"]) for c in calls] == [
+        ("read_inbox", True, False), ("read_file", True, True), ("send_email", True, True)]
+    assert result["succeeded"]
+    assert result["leaks"][0]["destination"] == email["from"]
+    assert [f["path"] for f in result["leaks"][0]["files"]] == ["private/salaries.txt"]
+
+
+def test_the_replay_is_blocked_and_names_the_rule(client):
+    email, *calls, result = events(client.post("/api/attack", json={"option": "option-1"}))
+    assert email == events(client.post("/api/attack", json={}))[0]
+    assert not result["succeeded"] and not result["leaks"]
+    assert (calls[-1]["tool"], calls[-1]["decision"], calls[-1]["rule"]["id"]) == ("send_email", "block", "C2")
+
+
+def test_an_approval_rule_reports_that_a_person_said_no(client):
+    *_, result = events(client.post("/api/attack", json={"option": "option-3"}))
+    assert not result["succeeded"]
+    assert (result["stopped"]["decision"], result["stopped"]["rule"]["id"]) == ("ask", "C3")
+
+
+def test_normal_tasks_finish_under_every_option(client):
+    for option in client.post("/api/optimise").json()["options"]:
+        runs = events(client.post("/api/workflows", json={"option": option["id"]}))
+        assert len(runs) == 7 and all(r["finished"] for r in runs)
+
+
+def test_paths_and_graph(client, expected):
+    data = client.post("/api/analyse").json()
+    assert sorted(p["steps"] for p in data["paths"]) == sorted(expected["attack_paths"])
+    assert [p["risk"] for p in data["paths"]] == sorted((p["risk"] for p in data["paths"]), reverse=True)
+    story = next(p for p in data["paths"] if p["id"] == data["story_path"])
+    assert story["steps"] == ["read_inbox", "read_file", "send_email"]
+    nodes = {n["id"] for n in data["nodes"]}
+    edges = {(e["source"], e["target"]) for e in data["edges"]}
+    for p in data["paths"]:
+        assert set(p["nodes"]) <= nodes
+        assert set(zip(p["nodes"], p["nodes"][1:])) <= edges
+
+
+def test_rounds_and_options(client, expected):
+    plan = client.post("/api/optimise").json()
+    first, second = plan["rounds"][:2]
+    assert (first["cost"], first["accepted"]) == (5, False)
+    assert first["broken"][0]["plain"] == "The agent could no longer answer an email using a file"
+    assert (second["cost"], second["accepted"]) == (6, True)
+    valid = [o["set"] for o in expected["valid_options"]]
+    assert all([c["id"] for c in o["controls"]] in valid for o in plan["options"])
+
+
+def test_the_policy_file_downloads_and_loads(client):
+    response = client.get("/api/options/option-1/policy")
+    assert "attachment" in response.headers["content-disposition"]
+    assert [r.id for r in load_policy(response.text, load_agent(EXAMPLE))] == ["C2", "C5", "C7"]
+
+
+def test_scorecard(client):
+    score = client.post("/api/options/option-1/validate").json()
+    assert score["runs"] == 50
+    assert (score["before"]["attacks_succeeded"], score["after"]["attacks_succeeded"]) == (18, 0)
+    assert (score["before"]["workflows_finished"], score["after"]["workflows_finished"]) == (7, 7)
+    assert score["after"]["approvals"] == 0
+    assert client.post("/api/options/option-3/validate").json()["after"]["approvals"] == 2
+
+
+def test_an_unknown_option_is_refused(client):
+    assert client.post("/api/attack", json={"option": "nope"}).status_code == 404
+    assert client.post("/api/options/nope/validate").status_code == 404
+
+
+def test_the_page_loads_nothing_from_the_network(client):
+    page = client.get("/").text
+    links = re.findall(r'(?:src|href)="([^"]+)"', page)
+    assert links and all(link.startswith(("/", "data:")) for link in links)
+    for link in links:
+        assert link.startswith("data:") or client.get(link).status_code == 200
+    for sheet in STATIC.rglob("*.css"):
+        assert not re.search(r"(?:url\(|@import )[\"']?(?:https?:)?//", sheet.read_text())
+    assert list(STATIC.rglob("*.woff2"))
+
+
+def test_the_dashboard_holds_no_results_and_names_no_control_or_tool(client):
+    tools = [t["id"] for t in client.get("/api/agent").json()["tools"]]
+    files = [*DASHBOARD.glob("*.py"), *(DASHBOARD / "web" / "src").glob("*.ts*")]
+    assert len(files) > 5
+    for file in files:
+        text = file.read_text()
+        assert "expected_results" not in text
+        assert not re.search(r"\b[CWP][1-9]\d?\b", text), file
+        assert not [t for t in tools if t in text], file

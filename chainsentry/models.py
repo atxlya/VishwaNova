@@ -112,6 +112,7 @@ class AttackPath(Data):
 class Control(Data):
     id: str
     description: str
+    plain: str | None = None    # the same thing in a sentence anyone can read
     tool: str | None = None     # one tool, or
     label: Label | None = None  # every confirmed tool with this label
     action: Action

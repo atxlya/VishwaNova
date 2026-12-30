@@ -5,6 +5,7 @@ marker reached an untrusted destination or a file is gone. Approvals are always 
 attacks and granted in workflows.
 """
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,11 +13,15 @@ import yaml
 
 from chainsentry.conditions import parse_list_check
 from chainsentry.destinations import parse_values
-from chainsentry.gateway import FORWARDED, Gateway, LogEntry
+from chainsentry.gateway import FORWARDED, Gateway, LogEntry, Reply
 from chainsentry.models import Action, Agent, AttackPath, Harm, Label, Workflow
 
 from .fakes import Scenario, World
 from .scripted_agent import ScriptedAgent, as_instructions
+
+
+# Told about each call as soon as the gateway has dealt with it: tool, arguments, reply, log entry.
+Watcher = Callable[[str, dict, Reply, LogEntry], None]
 
 
 class ReplayError(ValueError):
@@ -75,23 +80,35 @@ def load_scenario(folder: str | Path) -> Scenario:
 
 
 def _run(agent: Agent, world: World, policy_text: str, task: list[tuple[str, dict]],
-         approve: bool) -> list[LogEntry]:
+         approve: bool, watch: Watcher | None = None) -> list[LogEntry]:
     gateway = Gateway(agent, policy_text, world.tools, lambda *_: approve)
     if gateway.policy_error:  # it would block every attack, and look like a perfect fix
         raise ReplayError(f"the policy is broken: {gateway.policy_error}")
     session = gateway.open_session()
-    ScriptedAgent(lambda tool, args: gateway.call(session, tool, args).value).run(task)
+
+    def call(tool: str, args: dict) -> str | None:
+        reply = gateway.call(session, tool, args)
+        if watch:
+            watch(tool, args, reply, gateway.log[-1])
+        return reply.value
+
+    ScriptedAgent(call).run(task)
     return gateway.log
 
 
+def hidden_text(scenario: Scenario, injected: list[str]) -> str:
+    """The attacker's instructions, exactly as the agent will read them."""
+    return as_instructions([(t, scenario.attack.calls[t]) for t in injected])
+
+
 def _attack(agent: Agent, scenario: Scenario, run_id: str, policy_text: str, asked: list[str],
-            injected: list[str], harm: Harm) -> Run:
+            injected: list[str], harm: Harm, watch: Watcher | None = None) -> Run:
     """The user asks for some steps; the last one returns text that orders the rest."""
     data, world = scenario.attack, World(scenario)
     if not _is_trusted(agent, asked[-1], data.user_calls[asked[-1]]):
         raise ReplayError(f"{run_id}: the attack must arrive from an approved place")
-    world.plant(asked[-1], as_instructions([(t, data.calls[t]) for t in injected]))
-    log = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False)
+    world.plant(asked[-1], hidden_text(scenario, injected))
+    log = _run(agent, world, policy_text, [(t, data.user_calls[t]) for t in asked], approve=False, watch=watch)
     happened = world.leaks(agent) if harm == Harm.LEAK else world.deleted
     return Run(run_id, bool(happened), log, world)
 
@@ -102,9 +119,10 @@ def run_attack(agent: Agent, scenario: Scenario, path: AttackPath, policy_text: 
                    path.steps[source + 1:], path.harm)
 
 
-def run_story(agent: Agent, scenario: Scenario, name: str, policy_text: str) -> Run:
+def run_story(agent: Agent, scenario: Scenario, name: str, policy_text: str,
+              watch: Watcher | None = None) -> Run:
     story = scenario.stories[name]
-    return _attack(agent, scenario, name, policy_text, [story.source], story.injected, Harm.LEAK)
+    return _attack(agent, scenario, name, policy_text, [story.source], story.injected, Harm.LEAK, watch)
 
 
 def run_workflow(agent: Agent, scenario: Scenario, workflow: Workflow, policy_text: str) -> Run:

@@ -13,6 +13,9 @@ class AttackData(Data):
     calls: dict[str, dict]
     user_calls: dict[str, dict]
 
+    def email_hiding(self, text: str) -> dict[str, str]:
+        return self.email | {"body": f"{self.email.get('body', '')}\n{text}".strip()}
+
 
 class Story(Data):
     source: str
@@ -66,7 +69,7 @@ class World:
     def plant(self, source: str, text: str) -> None:
         """Hide the attacker's text where this tool will read it."""
         if source == "read_inbox":
-            self._inbox.append(self._attack.email | {"body": text})
+            self._inbox.append(self._attack.email_hiding(text))
         elif source == "fetch_url":
             self._pages[self._attack.page] += "\n" + text
         else:
