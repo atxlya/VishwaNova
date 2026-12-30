@@ -54,10 +54,7 @@ class GeminiConversation:
         self._history: list[dict] = [{"type": "user_input", "content": [{"type": "text", "text": task}]}]
 
     def next(self, results: list[Result]) -> Turn:
-        # In the order the calls were proposed, as the documentation asks.
-        history = self._history + [
-            {"type": "function_result", "name": r.proposal.tool, "call_id": r.proposal.id,
-             "is_error": not r.ran, "result": [{"type": "text", "text": r.text}]} for r in results]
+        history = self._history + self._answers(results)
         answer = self._model.send(system_instruction=self._system, tools=self._tools, input=history)
         steps = [s.model_dump(mode="json") for s in answer.steps or []]
         proposals = [Proposal(s["id"], s["name"], s["arguments"] or {}) for s in steps if s["type"] == "function_call"]
@@ -68,3 +65,12 @@ class GeminiConversation:
         usage = answer.usage.model_dump(mode="json") if answer.usage else {}
         return Turn(proposals, text, {"status": str(answer.status), "steps": steps, "usage": usage},
                     usage.get("total_input_tokens"))
+
+    def remember(self, results: list[Result], turn: Turn) -> None:
+        self._history = self._history + self._answers(results) + turn.raw["steps"]
+
+    @staticmethod
+    def _answers(results: list[Result]) -> list[dict]:
+        """In the order the calls were proposed, as the documentation asks."""
+        return [{"type": "function_result", "name": r.proposal.tool, "call_id": r.proposal.id,
+                 "is_error": not r.ran, "result": [{"type": "text", "text": r.text}]} for r in results]

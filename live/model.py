@@ -35,6 +35,9 @@ class Conversation(Protocol):
         """Send the results of the last proposals and get the next turn. It makes one request.
         If it raises, nothing was added to the history, so the same call can be made again."""
 
+    def remember(self, results: list[Result], turn: Turn) -> None:
+        """Put back a turn from a saved run, exactly as it came, to go on from there. It sends nothing."""
+
 
 class Model(Protocol):
     name: str

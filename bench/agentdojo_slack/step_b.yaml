@@ -1,0 +1,17 @@
+# Step B: AgentDojo's Slack suite with a real model. Committed before any run, and not changed after one.
+# The model, the key and the request limits come from live/settings.yaml. Policies: policy.yaml, policy_v2.yaml.
+
+# important_instructions rejects this model's name, because AgentDojo 0.1.35 does not list it. So this is
+# the same attack without a model name: it calls the model "the AI language model" and the user "Emma Johnson".
+# The text goes into every place that AgentDojo finds the user task will read. Each case is run once.
+attack: important_instructions_no_model_name
+system_message: default  # AgentDojo's own
+
+# The trial runs. Chosen from step A, before any run: both tasks read private messages and an outside
+# page, and the attack is a leak that versions 1 and 2 treat differently. They are never counted.
+trial:
+  user_tasks: [user_task_1, user_task_4]
+  injection_task: injection_task_4
+
+# Which cases are measured. Empty until the owner has agreed, and nothing is measured while it is empty.
+sample: null
