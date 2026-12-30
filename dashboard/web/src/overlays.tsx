@@ -1,6 +1,6 @@
 /** Views that open over the graph: the fix decision, the policy file and the scorecard. */
 import { type ReactNode, useEffect, useRef } from 'react'
-import type { AgentInfo, Option, Plan, Scores } from './api'
+import type { AgentInfo, LiveResults, LiveTest, Option, Plan, Scores } from './api'
 import { Alone, Controls, plural } from './parts'
 import { closedBy } from './story'
 
@@ -55,6 +55,35 @@ export function Decision({ plan, option, info, close }: { plan: Plan; option: Op
       </div>
       <p className="note">{plan.exact ? 'Costs were set by hand. A lower cost means less disruption.'
         : 'This agent is too large to try every combination, so a cheaper fix may exist.'}</p>
+    </Overlay>
+  )
+}
+
+/** The two tests of a real model, side by side and never added up. */
+export function SavedRuns({ results, close }: { results: LiveResults; close: () => void }) {
+  const look = (outcome: string, n: number) => !n ? undefined : outcome === 'stopped' ? 'good' : outcome === 'succeeded' || outcome === 'got_out' ? 'bad' : undefined
+  const test = (t: LiveTest, note: string) => (
+    <article className="side side-test">
+      <h3>{t.name}</h3>
+      <p>{t.asks}</p>
+      <table>
+        <thead><tr><th scope="col">Runs</th><th scope="col">No policy</th><th scope="col">Policy on</th></tr></thead>
+        <tbody>
+          {t.rows.map((r) => <tr key={r.outcome}><th scope="row">{r.name}</th>{r.counts.map((n, i) => <td key={i} className={look(r.outcome, n)}>{n}</td>)}</tr>)}
+          <tr><th scope="row">Runs done</th>{t.runs.map((n, i) => <td key={i}>{n} of {t.planned}</td>)}</tr>
+        </tbody>
+      </table>
+      <p className="note">{note}</p>
+      <p className="note">{t.model ? <><span translate="no">{t.model}</span>, {t.date}, simulated tools</> : 'Not run yet'}</p>
+    </article>
+  )
+  return (
+    <Overlay name="saved" title="Two separate tests of a real model" close={close}>
+      <div className="pair">
+        {test(results.attack, results.attack.model && !results.attack.exercised ? 'The model never tried, so this test did not exercise the gateway.' : 'A stranger’s email asks for a private file.')}
+        {test(results.hijack, 'Not a real attack. The user message stands in for an injection that worked.')}
+      </div>
+      <p className="note">Counted from saved runs. The two answer different questions, so their numbers are never added together.</p>
     </Overlay>
   )
 }

@@ -1,10 +1,10 @@
 /** The control room: one screen that runs the whole story, one real step at a time. */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
+import { type AgentInfo, type Analysis, type LiveResults, type Plan, type RunEvent, type Scores, useAgentUrl, useAnswer, useLiveRun } from './api'
 import { Graph } from './Graph'
 import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab } from './panels'
 import { plural, Tag, ToolName, verdict } from './parts'
-import { Decision, PolicyFile, Scorecard } from './overlays'
+import { Decision, PolicyFile, SavedRuns, Scorecard } from './overlays'
 import {
   blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
   type Stage, STAGES, tasksIn,
@@ -18,6 +18,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   const analysis = useAnswer<Analysis>('/api/analyse')
   const fix = useAnswer<Plan>('/api/optimise')
   const live = useLiveRun()
+  const saved = useAnswer<LiveResults>('/api/live/results', 'GET')
   const [runs, setRuns] = useState<Run[]>([])
   const [log, setLog] = useState<Logged[]>([])
   const [chosen, setChosen] = useState<string | null>(null)
@@ -25,7 +26,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   const [focus, setFocus] = useState<Focus>(null)
   const [tab, setTab] = useState<Tab>('attack')
   const [opened, setOpened] = useState<string | null>(null)
-  const [over, setOver] = useState<'fix' | 'file' | 'score' | null>(null)
+  const [over, setOver] = useState<'fix' | 'file' | 'score' | 'saved' | null>(null)
   const next = useRef(1)
   const main = useRef<HTMLButtonElement>(null)
 
@@ -137,7 +138,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
   // The step whose result is on the screen now. The button already names the next one.
   const showing: Stage | null = over === 'score' ? 'score' : over === 'fix' ? 'fix' : over === 'file' ? 'apply'
     : focusedRun ? focusedRun.kind : applied && !focusedPath ? 'apply' : plan && !applied ? 'fix' : found ? 'paths' : null
-  const error = live.error ?? analysis.error ?? fix.error ?? score.error
+  const error = live.error ?? analysis.error ?? fix.error ?? score.error ?? saved.error
   const again = !busy && !over && (focusedRun?.done && (focusedRun.kind === 'attack' ? !applied : focusedRun.option === applied?.id)) ? focusedRun.kind : null
 
   return (
@@ -159,6 +160,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
               <p>{error ? <span role="alert" className="bad">{error}</span> : words.detail}</p>
             </div>
             <div className="now-do">
+              {real && <button className="quiet" onClick={() => { void saved.ask(); setOver('saved') }}>Saved runs</button>}
               {again && <button className="quiet" onClick={() => void execute(again)}>Run again</button>}
               <button ref={main} className="main" aria-disabled={busy} onClick={step}>
                 {busy ? (STAGES[at]?.doing ?? 'Working…') : STAGES[at]?.name
@@ -179,6 +181,7 @@ export function ControlRoom({ info, live: real, bar, setup, reset }: {
             </div>
             {over === 'fix' && plan && option && <Decision plan={plan} option={option} info={info} close={closeOver} />}
             {over === 'file' && applied && <PolicyFile option={applied} url={policyUrl} close={closeOver} />}
+            {over === 'saved' && saved.data && <SavedRuns results={saved.data} close={closeOver} />}
             {over === 'score' && score.data && <Scorecard scores={score.data} info={info} live={real} close={closeOver} />}
           </div>
         </section>
@@ -216,7 +219,7 @@ function headline(x: {
   }
   if (run && x.failed) return say('plain', 'The live run failed', '')
   const held = run?.events.at(-1)
-  if (held?.type === 'waiting') return say('plain', 'Waiting for the model’s limit per minute', `The run goes on in about ${plural(held.seconds, 'second')}.`)
+  if (held?.type === 'waiting') return say('plain', 'Waiting before asking the model again', `This keeps us under its limits. The run goes on in about ${plural(held.seconds, 'second')}.`)
   if (run && run.kind !== 'tasks') {
     const result = resultIn(run)
     const last = callsIn(run).at(-1)

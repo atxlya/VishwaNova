@@ -67,6 +67,12 @@ def test_live_that_cannot_start_is_refused_and_not_replaced(page):
     assert response.status_code == 409 and "Set the limits first." in response.json()["detail"]
 
 
+def test_the_saved_results_are_two_separate_tests(page):
+    got = page(AssertionError("nothing may be sent")).get("/api/live/results").json()
+    assert (got["attack"]["name"], got["hijack"]["name"]) == ("Real attack", "Assumed hijack")
+    assert set(got) == {"attack", "hijack", "tasks"}  # and no total
+
+
 def test_live_normal_tasks(page):
     class Reader:
         name = "fake-model"

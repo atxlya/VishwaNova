@@ -1,4 +1,4 @@
-"""python -m live trial | run | report | show <run>: a real model as the agent."""
+"""python -m live trial | run | hijack | report | show <run>: a real model as the agent."""
 import argparse
 import json
 import sys
@@ -9,8 +9,8 @@ from chainsentry.paths import find_paths
 from replay.runner import load_scenario
 
 from . import records
-from .batch import Planned, do, estimate, planned, report, run_batch, setup_of
-from .records import INTERRUPTED, MEASURED, TRIALS
+from .batch import Planned, do, estimate, planned, planned_hijack, report, run_batch, setup_of
+from .records import ASSUMED, INTERRUPTED, MEASURED, TRIALS
 from .scenario import load_live
 from .session import LiveRun
 from .settings import SetupError, load_settings
@@ -42,6 +42,8 @@ def main() -> int:
     trial.add_argument("--attack-only", action="store_true")
     go = sub.add_parser("run", help="the measured runs, going on from where they stopped")
     go.add_argument("--go", action="store_true", help="really send them; without it, only say what is left")
+    assumed = sub.add_parser("hijack", help="the separate assumed hijack test, going on from where it stopped")
+    assumed.add_argument("--go", action="store_true", help="really send them; without it, only say what is left")
     sub.add_parser("report", help="count the saved runs, offline")
     sub.add_parser("show", help="print the steps of saved runs, offline").add_argument("run", nargs="+")
     options = parser.parse_args()
@@ -52,7 +54,7 @@ def main() -> int:
         return 0
     if options.command == "show":
         for name in options.run:
-            found = [r for d in (MEASURED, TRIALS, INTERRUPTED) for i, r in records.load(records.RUNS / d).items() if i.startswith(name)]
+            found = [r for d in (MEASURED, ASSUMED, TRIALS, INTERRUPTED) for i, r in records.load(records.RUNS / d).items() if i.startswith(name)]
             for r in found:
                 show(r)
             if not found:
@@ -67,7 +69,18 @@ def main() -> int:
         print(error, file=sys.stderr)
         return 2
     setup = setup_of(runner, fix, EXAMPLE)
-    told = lambda seconds: print(f"  waiting {seconds:.0f} s for the limit per minute")  # noqa: E731
+    told = lambda seconds: print(f"  waiting {seconds:.0f} s before the next request")  # noqa: E731
+
+    if options.command == "hijack":
+        left = len(planned_hijack()) - len(records.load(records.RUNS / ASSUMED))
+        print(f"Assumed hijack: {left} runs are left, at most {left * runner.most_requests} requests. "
+              f"{runner.limiter.left_today()} are left today.")
+        if options.go:
+            if stopped := run_batch(runner, fix, setup_of(runner, fix, EXAMPLE, hijack=True), hijack=True, told=told):
+                print(stopped, file=sys.stderr)
+                return 1
+            print(report(agent))
+        return 0
 
     if options.command == "trial":
         plans = [Planned("attack", "attack", False)] + ([] if options.attack_only else [Planned(options.task, options.task, True)])

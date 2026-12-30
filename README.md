@@ -16,6 +16,7 @@ To run a real model as the agent, put `GEMINI_API_KEY` in `.env`, set your limit
 
     .venv/bin/python -m live trial      # one attack and one task, with an estimate for the rest
     .venv/bin/python -m live run --go   # all measured runs; run it again to go on after a daily limit
+    .venv/bin/python -m live hijack --go # the separate "assumed hijack" test
     .venv/bin/python -m live report     # the counts, from the saved runs, offline
 
 The dashboard has a Scripted / Live switch. Live uses the same key and limits. The free tier may use

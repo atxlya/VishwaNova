@@ -283,6 +283,7 @@ summary { cursor: pointer; padding: .3rem 0; } summary:hover { color: var(--acce
 .side-danger { --look: var(--danger); --look-back: var(--danger-back); } .side-safe { --look: var(--safe); --look-back: var(--safe-back); }
 .side h3 { font-size: 1.25rem; }
 .over-do { display: flex; gap: .6rem; }
+.side-test { --look: var(--line-strong); --look-back: var(--panel); justify-content: flex-start; } .side-test td { width: 24%; } .side-test .note { margin-top: 0; }
 .pair-one { grid-template-columns: 1fr; }
 .side-refused { --look: var(--line-strong); --look-back: var(--panel); border-style: dashed; }
 .over-fix .side { justify-content: flex-start; gap: 1.2rem; }

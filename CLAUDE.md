@@ -44,7 +44,8 @@ numbers: `docs/worked_example.py`.
   is the only place that names the model and its limits. `model.py` is the interface, and `gemini.py`
   the only file that knows Google's SDK. `session.py` decides what came of a run from the calls made,
   never from what the model says. A failed or unfinished run is never counted as blocked. The key is
-  read from `.env` in the main checkout. `live_runs/` holds the raw runs; never edit them by hand.
+  read from `.env` in the main checkout. The assumed hijack test (`hijack.yaml`) is a separate test:
+  always label it so, and never add its numbers to the real attack's. `live_runs/` holds the raw runs; never edit them by hand.
   Tests use a faked model and must never send a real request.
 - `dashboard/`: the demo page. `api.py` computes every answer when asked and stores no result.
   `web/src/` is the React source. `static/` is its build, committed so the demo needs no Node

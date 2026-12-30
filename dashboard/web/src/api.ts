@@ -117,6 +117,13 @@ type Totals = {
 }
 export type Scores = { runs: number; generated: boolean; before: Totals; after: Totals }
 
+/** Saved runs of a real model. In each pair of counts, the first is without the policy. */
+export type LiveTest = {
+  name: string; asks: string; planned: number; runs: [number, number]; model: string; date: string; policy: string; exercised: boolean
+  rows: { outcome: string; name: string; counts: [number, number] }[]
+}
+export type LiveResults = { attack: LiveTest; hijack: LiveTest }
+
 const UNREACHABLE = 'The dashboard server did not answer. Start it again, then press Reset.'
 
 async function request(url: string, method: string, signal: AbortSignal, body?: unknown): Promise<Response> {

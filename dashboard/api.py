@@ -36,6 +36,7 @@ from chainsentry.policy import load_policy, policy_yaml
 from chainsentry.store import Destination, ImportRecord, Store, StoreError, suggested_destination
 from live import records
 from live.agent import FAILED as RUN_FAILED
+from live.batch import results
 from live.scenario import load_live
 from live.session import DONE, STOPPED, SUCCEEDED, LiveRun, LiveRunner
 from live.settings import SetupError, load_settings, main_folder
@@ -101,7 +102,7 @@ class Subject:
 
 def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = ".chainsentry",
                variants: Iterable[Path] = (), start_live: Callable[..., LiveRunner] = live_runner,
-               live_runs: Path | None = None) -> FastAPI:
+               live_runs: Path | None = None, saved_runs: Path = records.RUNS) -> FastAPI:
     example = load_agent(folder)
     # Read-only agents. A variant goes by its folder's name, which has a "_" and so is never an imported agent's id.
     built_in = {None: (example, load_scenario(folder))}
@@ -302,6 +303,11 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
                           "approvals_in_attacks": sum(r.prompts for r in o.attacks),
                           "alone": [alone_text(a) for a in o.alone]}
                    for name, o in (("before", before), ("after", after))}}
+
+    @app.get("/api/live/results")
+    def live_results():
+        """The saved runs of a real model, counted now. It sends nothing, so it works offline."""
+        return results(example, saved_runs) if live else None
 
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app

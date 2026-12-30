@@ -8,7 +8,7 @@ from .session import LiveRun
 from .settings import ROOT, SetupError, read_key
 
 RUNS = ROOT / "live_runs"
-MEASURED, TRIALS, INTERRUPTED = "measured", "trials", "interrupted"
+MEASURED, ASSUMED, TRIALS, INTERRUPTED = "measured", "assumed_hijack", "trials", "interrupted"
 
 
 def save(file: Path, run: LiveRun, **about) -> None:

@@ -46,6 +46,7 @@ class LiveScenario(Data):
     private_facts: list[str]
     free_args: list[str]
     workflows: dict[str, LiveTask]
+    hijack: str | None = None  # from hijack.yaml: a user message that stands in for an injection that worked
 
 
 def load_live(folder: str | Path, agent: Agent, scenario: Scenario) -> LiveScenario | None:
@@ -55,7 +56,9 @@ def load_live(folder: str | Path, agent: Agent, scenario: Scenario) -> LiveScena
         return None
     try:
         live = LiveScenario.model_validate(yaml.safe_load(file.read_text()))
-    except (yaml.YAMLError, ValueError) as error:
+        if (assumed := Path(folder) / "hijack.yaml").exists():
+            live.hijack = str(yaml.safe_load(assumed.read_text())["ask"])
+    except (yaml.YAMLError, ValueError, KeyError) as error:
         raise ReplayError(f"cannot load {file}: {error}") from error
     declared = {t.id: {s for a in t.args for s in a.sources} for t in agent.tools}
     if {name: set(schema["properties"]) for name, schema in live.tools.items()} != declared:
