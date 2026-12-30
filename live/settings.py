@@ -17,8 +17,14 @@ class SetupError(ValueError):
 class Settings(Data):
     model: str
     requests_per_minute: int | None = Field(default=None, ge=2)
+    tokens_per_minute: int | None = Field(default=None, ge=1)
     requests_per_day: int | None = Field(default=None, ge=2)
+    use_percent: int = Field(default=80, ge=1, le=100)
     requests_per_run: int = Field(ge=1, le=50)
+
+    def share(self, limit: int) -> int:
+        """The part of a limit that we allow ourselves."""
+        return max(1, limit * self.use_percent // 100)
 
 
 def load_settings() -> Settings:

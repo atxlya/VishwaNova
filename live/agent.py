@@ -90,10 +90,13 @@ class LiveAgent:
                 raise ModelError(f"The run reached its limit of {self._most} requests.")
             if self._cancelled.is_set():
                 raise Cancelled
-            self._limiter.take(self._told, self._cancelled)
+            at = self._limiter.take(self._told, self._cancelled)
             done.requests += 1
             try:
-                return conversation.next(results)
+                turn = conversation.next(results)
+                if turn.input_tokens is not None:
+                    self._limiter.settle(at, turn.input_tokens)
+                return turn
             except DailyLimit:
                 self._limiter.day_is_over()
                 raise

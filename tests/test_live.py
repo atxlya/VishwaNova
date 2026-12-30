@@ -187,6 +187,22 @@ def test_never_more_than_allowed_in_any_minute(tmp_path):
     assert all(sum(t <= s < t + 60 for s in sent) <= 4 for t in sent)
 
 
+def test_never_more_tokens_than_allowed_in_any_minute(tmp_path):
+    clock, sent = Clock(), []
+    gate = limiter(tmp_path, clock, tokens=20_000)  # 16,000 of them for us
+    for _ in range(20):
+        at = gate.take()
+        gate.settle(at, 4000)
+        sent.append(clock.at)
+        clock.at += 1
+    assert all(sum(t <= s < t + 60 for s in sent) * 4000 <= 16_000 for t in sent) and clock.slept > 0
+
+
+def test_we_use_80_percent_of_each_limit():
+    s = load_settings()
+    assert [s.share(n) for n in (s.requests_per_minute, s.tokens_per_minute, s.requests_per_day)] == [12, 200_000, 400]
+
+
 def test_the_day_limit_stops_before_sending_and_survives_a_restart(tmp_path):
     clock = Clock()
     for _ in range(4):

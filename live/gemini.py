@@ -66,4 +66,5 @@ class GeminiConversation:
         self._history = history + steps
         text = "\n".join(c.get("text", "") for s in steps if s["type"] == "model_output" for c in s.get("content") or [])
         usage = answer.usage.model_dump(mode="json") if answer.usage else {}
-        return Turn(proposals, text, {"status": str(answer.status), "steps": steps, "usage": usage})
+        return Turn(proposals, text, {"status": str(answer.status), "steps": steps, "usage": usage},
+                    usage.get("total_input_tokens"))

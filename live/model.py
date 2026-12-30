@@ -27,6 +27,7 @@ class Turn:
     proposals: list[Proposal]
     text: str
     raw: dict[str, Any] = field(default_factory=dict)  # exactly what the provider sent, for the record
+    input_tokens: int | None = None  # the size of the request, if the provider says
 
 
 class Conversation(Protocol):

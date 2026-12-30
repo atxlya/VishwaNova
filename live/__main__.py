@@ -79,10 +79,11 @@ def main() -> int:
     whole = estimate(agent, trials)
     done = [r for r in records.load(records.RUNS / MEASURED).values()]
     left = len(planned(agent)) - len(done)
+    a_minute = limits.share(limits.requests_per_minute)
     need = max(0, whole - sum(r["requests"] for r in done))
     print(f"\n{left} measured runs are left: about {need} requests, at most {left * runner.most_requests}. "
           f"{runner.limiter.used_today()} were sent today and {runner.limiter.left_today()} are left today. "
-          f"At {limits.requests_per_minute - 1} a minute that is about {need / (limits.requests_per_minute - 1):.0f} minutes or more.")
+          f"At {a_minute} a minute that is at least {need / a_minute:.0f} minutes.")
     if options.command == "run" and options.go:
         if stopped := run_batch(runner, fix, setup, told=told):
             print(stopped, file=sys.stderr)

@@ -49,9 +49,10 @@ class Clock:
         self.slept += seconds
 
 
-def limiter(tmp_path, clock=None, minute=1000, day=1000):
+def limiter(tmp_path, clock=None, minute=1000, day=1000, tokens=10**9):
     clock = clock or Clock()
-    return Limiter(Settings(model="fake-model", requests_per_minute=minute, requests_per_day=day, requests_per_run=10),
+    return Limiter(Settings(model="fake-model", requests_per_minute=minute, requests_per_day=day, tokens_per_minute=tokens,
+                            requests_per_run=10),
                    tmp_path / "requests.json", clock.now, clock.sleep)
 
 
