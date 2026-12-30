@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan, useAgentUrl,
 } from './api'
-import { Controls, Empty, LABELS, plural, Tag, verdict } from './parts'
-import { breach, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
+import { Controls, Empty, LABELS, plural, Tag, ToolName, verdict } from './parts'
+import { breach, closedBy, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 export const clock = (at: Date) => time.format(at)
@@ -16,7 +16,7 @@ export function ToolsPanel({ info }: { info: AgentInfo }) {
       <ul tabIndex={0} aria-label="Tools and labels">
         {info.tools.map((t) => (
           <li key={t.id} title={t.description}>
-            <span className="tool" translate="no">{t.id}</span>
+            <ToolName id={t.id} />
             <span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span>
           </li>
         ))}
@@ -30,7 +30,9 @@ export function PathsPanel({ analysis, applied, shown, choose }: {
 }) {
   const [onlyNew, setOnlyNew] = useState(false)
   const fresh = analysis?.paths.filter((p) => p.new).length ?? 0
-  const paths = analysis?.paths.filter((p) => !onlyNew || p.new) ?? []
+  const isOpen = (id: string) => !applied?.stops[id]
+  // With a policy on, a path that is still open must not be buried among the closed ones.
+  const paths = (analysis?.paths.filter((p) => !onlyNew || p.new) ?? []).toSorted((a, b) => +isOpen(b.id) - +isOpen(a.id))
   const handSet = analysis?.paths.every((p) => p.score_basis === 'hand-set')
   return (
     <section className="panel paths" aria-labelledby="paths-title">
@@ -46,17 +48,19 @@ export function PathsPanel({ analysis, applied, shown, choose }: {
             )}
             <ol tabIndex={0} aria-label="Attack paths, highest risk first">
               {paths.map((p) => {
-                const closed = !!applied?.stops[p.id]
+                const closed = !isOpen(p.id)
                 return (
                   <li key={p.id}>
                     <button className="path" aria-pressed={p.id === shown} onClick={() => choose(p.id)}>
                       <span className="path-top">
-                        <span className={closed ? 'state-closed' : 'state-open'}>{closed ? 'Closed' : 'Open'}</span>
-                        <span>Risk {p.risk}</span>
-                        {p.new && <span>New</span>}
+                        <span className="risk"><span className="unseen">Risk </span>{p.risk}</span>
+                        <b>{p.label}</b>
+                        {p.new && <span className="path-state">New</span>}
+                        <span className={`path-state ${closed ? 'good' : 'bad'}`}>{closed ? 'Closed' : 'Open'}</span>
                         <Tag>{p.id}</Tag>
                       </span>
-                      <span className="path-words">{p.explanation}</span>
+                      <span className="path-tools" translate="no">{p.steps.join(' → ')}</span>
+                      {p.id === shown && <span className="path-words">{p.explanation}</span>}
                     </button>
                   </li>
                 )
@@ -186,7 +190,7 @@ function FixPanel({ plan, option, choose, setup }: {
               <span className="option-top">
                 <b>Cost {o.cost}</b>
                 <span>{i ? <>Swaps out {swapped(plan.options[0], o).map((c) => <Tag key={c.id}>{c.id}</Tag>)}</>
-                  : `Closes ${o.paths_closed} of ${o.paths_total}`}</span>
+                  : `Stops ${closedBy(o)} of ${o.paths_total}`}</span>
               </span>
               <Controls controls={i ? swapped(o, plan.options[0]) : o.controls} />
             </span>

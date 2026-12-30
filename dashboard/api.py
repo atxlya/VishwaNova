@@ -27,7 +27,7 @@ from chainsentry.gateway import FAILED, FORWARDED, LogEntry
 from chainsentry.labeller import CLAUDE, RULES, uses_claude
 from chainsentry.loader import AgentError, load_agent
 from chainsentry.models import (Agent, AttackPath, BrokenWorkflow, FixOption, Harm, Label, OptimiserResult,
-                                Tool, Workflow)
+                                RiskHint, Tool, Workflow)
 from chainsentry.optimiser import optimise
 from chainsentry.paths import State, find_paths, open_paths, reachable_harms
 from chainsentry.policy import load_policy, policy_yaml
@@ -191,7 +191,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         a, record = find(agent)
         shown = {"id", "description", "labels", "label_status"}
         ready = all(t.confirmed for t in a.tools)
-        return {"id": a.id, "imported": record is not None,
+        return {"id": a.id, "imported": record is not None, "pause": pause,
                 "nodes": _nodes(a) if ready else [],
                 "has_attack": ready and STORY in subject(agent).scenario.stories,
                 "tools": [t.model_dump(include=shown) | (_review(t, record) if record else {}) for t in a.tools],
@@ -207,7 +207,7 @@ def create_app(folder: str | Path, pause: float = 1.5, workspace: str | Path = "
         shown = next((p.id for p in s.paths if story and p.steps == [story.source, *story.injected]), None)
         added = s.record.latest if s.record else []
         before = {(tuple(p.steps), p.harm) for p in find_paths(without(s.agent, added))}
-        return {"paths": [p.model_dump() | {"risk": p.risk, "nodes": _path_nodes(p.steps),
+        return {"paths": [p.model_dump() | {"risk": p.risk, "label": _short(s.agent, p), "nodes": _path_nodes(p.steps),
                                             "new": (tuple(p.steps), p.harm) not in before} for p in s.paths],
                 "added_tools": added, "story_path": shown, **_graph(s.agent, s.paths)}
 
@@ -350,6 +350,22 @@ def _stops(s: Subject, option: FixOption) -> dict[str, dict]:
 
 
 # Wording
+
+def _short(agent: Agent, path: AttackPath) -> str:
+    """A path in a few words. The words are the agent's own; without them, the labels'."""
+    def hint(tool: Tool) -> RiskHint:
+        return agent.risk.get(tool.id, RiskHint())
+
+    tools = [agent.tool(s) for s in path.steps]
+    source = next(t for t in tools if t.has(Label.UNTRUSTED_SOURCE))
+    if path.harm == Harm.LEAK:
+        private = next(t for t in tools if t.has(Label.PRIVATE_DATA))
+        does = f"steals {hint(private).data_name or 'data'}"
+    else:
+        does = hint(tools[-1]).action_name or "does damage"
+    text = f"{hint(source).source_name or 'outside text'} {does}"
+    return text[0].upper() + text[1:]
+
 
 def _control(agent: Agent, control_id: str) -> dict:
     control = next(c for c in agent.controls if c.id == control_id)

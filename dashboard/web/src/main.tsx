@@ -4,7 +4,7 @@ import { type ReactNode, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AgentContext, type AgentInfo, type Agents, type ImportResult, useAnswer } from './api'
 import { ControlRoom } from './room'
-import { ImportStep, ReviewStep } from './setup'
+import { ImportView, SetupView } from './setup'
 
 const NEW = ' new'  // not a possible agent id
 
@@ -17,24 +17,15 @@ function Demo({ note, setup, bar, go, imported }: {
   const { ask } = loaded
   useEffect(() => void ask(), [ask])
   const [latest, setLatest] = useState<AgentInfo | null>(null)
-  const [version, setVersion] = useState(0)
   const [visit, setVisit] = useState(0)
   const info = latest ?? loaded.data
   const agent = info?.imported ? info.id : null
-  if (!info) return <div className="sheet">{bar(null, null)}<main id="main"><p role="status">{loaded.error ?? 'Loading the agent…'}</p></main></div>
+  if (!info) return <div className="room">{bar(null, null)}<main id="main"><p className="empty" role={loaded.error ? 'alert' : 'status'}>{loaded.error ?? 'Loading the agent…'}</p></main></div>
   const waiting = info.tools.some((t) => t.label_status !== 'confirmed')
-  if (info.imported && (setup || waiting)) {
-    return (
-      <div className="sheet">
-        {bar(waiting ? null : <button className="main" onClick={() => go(agent)}>Open control room</button>, info)}
-        <main id="main">
-          <ReviewStep info={info} note={note} imported={imported} changed={(next) => { setLatest(next); setVersion((v) => v + 1) }} />
-        </main>
-      </div>
-    )
+  if (info.imported && (setup || waiting || latest)) {
+    return <SetupView info={info} note={note} imported={imported} changed={setLatest} bar={(middle) => bar(middle, info)} open={() => go(agent)} />
   }
-  // Shown afresh after any change to the agent, so no old answer stays.
-  return <ControlRoom key={`${version} ${visit}`} info={info} bar={(status) => bar(status, info)}
+  return <ControlRoom key={visit} info={info} bar={(status) => bar(status, info)}
     setup={() => go(agent, true)} reset={() => setVisit((v) => v + 1)} />
 }
 
@@ -76,15 +67,16 @@ function App() {
       <div className="bar-end">
         {agent !== NEW && <p className="honest"><span>Scripted agent, simulated tools</span>
           <span>{info?.imported ? 'Generated simulation' : 'Worked example'}</span></p>}
-        {info?.imported && !setup && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
-        <button className="quiet" onClick={() => go(agent === NEW ? null : agent, false)}>{agent === NEW ? 'Cancel' : 'Reset'}</button>
+        {info?.imported && !setup && info.nodes.length > 0 && <button className="quiet" onClick={() => go(agent, true)}>Labels</button>}
+        {agent === NEW ? <button className="quiet" onClick={() => go(null)}>Cancel</button>
+          : !setup && !!info?.nodes.length && <button className="quiet" onClick={() => go(agent)}>Reset</button>}
       </div>
     </header>
   )
   return (
     <div className="app" key={visit}>
       {agent === NEW
-        ? <div className="sheet">{bar(null, null)}<main id="main"><ImportStep labelsBy={agents.data?.labels_by ?? ''} done={imported} /></main></div>
+        ? <ImportView bar={bar(null, null)} labelsBy={agents.data?.labels_by ?? ''} done={imported} />
         : <AgentContext value={agent}><Demo note={note} setup={setup} bar={bar} go={go} imported={imported} /></AgentContext>}
     </div>
   )

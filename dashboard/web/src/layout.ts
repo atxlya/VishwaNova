@@ -60,7 +60,7 @@ export function layOut(nodes: GraphNode[], width: number, height: number): Layou
   const most = Math.max(1, ...columns.map((c) => c.length))
   const usable = height - top - 12
   const w = clamp(148, width * 0.215, 256)
-  const h = Math.min(clamp(52, height * 0.115, 92), usable / most - 14)
+  const h = Math.min(clamp(56, height * 0.135, 92), usable / most - 14)
   const lefts = [strip + margin, width / 2 - w / 2, width - strip - margin - w]
 
   const boxes = new Map<string, Box>()
@@ -74,6 +74,8 @@ export function layOut(nodes: GraphNode[], width: number, height: number): Layou
   const gaps = middles.length
     ? [middles[0].y - 24, ...middles.slice(1).map((b, i) => (middles[i].y + h + b.y) / 2), middles.at(-1)!.y + h + 24]
     : []
+  // Lines that share a gap run side by side, and stay inside it.
+  const apart = middles.length > 1 ? clamp(1, ((middles[1].y - middles[0].y - h) / 2 - 6) / 3, 5) : 5
   const ids = [...boxes.keys()]
 
   const between = (from: string, to: string): Route => {
@@ -92,26 +94,29 @@ export function layOut(nodes: GraphNode[], width: number, height: number): Layou
     const end = { x: forward ? b.x : b.x + w, y: by }
     if (Math.abs(a.column - b.column) === 1 || !gaps.length) return route([curve(start, end)])
     const best = gaps.reduce((x, y) => (Math.abs(y - (ay + by) / 2) < Math.abs(x - (ay + by) / 2) ? y : x))
-    // Lines that share a gap run side by side.
     const [first, last] = forward ? [from, to] : [to, from]
-    const lane = best + ((ids.indexOf(first) * 3 + ids.indexOf(last)) % 7 - 3) * 5
+    const lane = best + ((ids.indexOf(first) * 3 + ids.indexOf(last)) % 7 - 3) * apart
     const [near, away] = forward ? [lefts[1] - 6, lefts[1] + w + 6] : [lefts[1] + w + 6, lefts[1] - 6]
     return route([curve(start, { x: near, y: lane }), curve({ x: near, y: lane }, { x: away, y: lane }), curve({ x: away, y: lane }, end)])
   }
   const longest = Math.max(1, ...nodes.map((n) => n.tool.length))
-  const nameSize = clamp(11, (w - 26) / (longest * 0.61), clamp(14, width * 0.0172, 21))
+  const nameSize = clamp(12, (w - 26) / (longest * 0.65), clamp(14, width * 0.0172, 21))
   return { width, height, nameSize, inner: { left: strip, right: width - strip, top }, boxes, route: between }
 }
 
-/** How far along a line its shield stands: about two thirds, or the first point after that clear of every tool. */
+/** How far along a line its shield stands: about two thirds, or the first point after that between two columns. */
 export function haltOn(layout: Layout, route: Route): number {
-  const hidden = ({ x, y }: Point) => [...layout.boxes.values()].some((b) => x > b.x - 20 && x < b.x + b.w + 20 && y > b.y - 24 && y < b.y + b.h + 24)
-  for (let f = 0.66; f < 0.9; f += 0.02) if (!hidden(route.at(f))) return f
+  const hidden = ({ x }: Point) => [...layout.boxes.values()].some((b) => x > b.x - 20 && x < b.x + b.w + 20)
+  for (let f = 0.66; f < 0.98; f += 0.01) if (!hidden(route.at(f))) return f
   return 0.66
 }
 
+/** Where the line from a point meets a box. */
+export const leaderEnd = (at: Point, near: Point, w: number, h: number): Point =>
+  ({ x: clamp(at.x, near.x, at.x + w), y: clamp(at.y, near.y, at.y + h) })
+
 /** The best free place for a box of this size near a point: off every tool and off what it must not hide. */
-export function freePlace(layout: Layout, near: Point, w: number, h: number, keepClear: Point[]): Point & { fits: boolean } {
+export function freePlace(layout: Layout, near: Point, w: number, h: number, keepClear: Point[], margin = 14): Point & { fits: boolean } {
   const hits = (p: Point) => [...layout.boxes.values()].reduce((sum, b) => {
     const x = Math.min(p.x + w, b.x + b.w + 8) - Math.max(p.x, b.x - 8)
     const y = Math.min(p.y + h, b.y + b.h + 8) - Math.max(p.y, b.y - 8)
@@ -119,8 +124,8 @@ export function freePlace(layout: Layout, near: Point, w: number, h: number, kee
   }, 0)
   const options: Point[] = []
   for (const y of [near.y + 26, near.y - h - 26, near.y - h / 2]) {
-    for (let step = -8; step <= 8; step++) {
-      for (let x = 0; x <= 6; x++) {
+    for (let step = -12; step <= 12; step++) {
+      for (let x = -3; x <= 9; x++) {
         options.push({
           x: clamp(8, near.x - (w * x) / 6, layout.width - w - 8),
           y: clamp(layout.inner.top, y + step * 14, layout.height - h - 8),
@@ -129,9 +134,15 @@ export function freePlace(layout: Layout, near: Point, w: number, h: number, kee
     }
   }
   const covers = (p: Point, q: Point, by: number) => q.x > p.x - by && q.x < p.x + w + by && q.y > p.y - by && q.y < p.y + h + by
-  const cost = (p: Point) => (hits(p) ? 1e4 + hits(p) * 10 : 0) + (covers(p, near, 24) ? 1e5 : 0)
-    + keepClear.filter((q) => covers(p, q, 6)).length * 400
+  // The line from the box to the point must not run across a tool either.
+  const crosses = (p: Point) => {
+    const end = leaderEnd(p, near, w, h)
+    return Array.from({ length: 13 }, (_, i) => ({ x: near.x + ((end.x - near.x) * i) / 12, y: near.y + ((end.y - near.y) * i) / 12 }))
+      .some((q) => [...layout.boxes.values()].some((b) => q.x > b.x - 2 && q.x < b.x + b.w + 2 && q.y > b.y - 2 && q.y < b.y + b.h + 2))
+  }
+  const cost = (p: Point) => (crosses(p) ? 1e4 : 0) + (hits(p) ? 1e4 + hits(p) * 10 : 0) + (covers(p, near, 24) ? 1e5 : 0)
+    + keepClear.filter((q) => covers(p, q, margin)).length * 900
     + Math.hypot(p.x + w / 2 - near.x, p.y + h / 2 - near.y)
   const best = options.reduce((a, p) => (cost(p) < cost(a) ? p : a))
-  return { ...best, fits: !hits(best) }
+  return { ...best, fits: !hits(best) && !crosses(best) && !keepClear.some((q) => covers(best, q, 4)) }
 }

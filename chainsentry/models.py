@@ -142,6 +142,10 @@ class RiskHint(Data):
     data_phrase: str | None = None
     send_phrase: str | None = None
     action_phrase: str | None = None
+    # Two or three words each, for a list where the whole sentence does not fit.
+    source_name: str | None = None
+    data_name: str | None = None
+    action_name: str | None = None
 
 
 class Agent(Data):

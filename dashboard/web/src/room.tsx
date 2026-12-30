@@ -3,10 +3,10 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type AgentInfo, type Analysis, type Plan, type RunEvent, type Scores, useAnswer, useLiveRun } from './api'
 import { Graph } from './Graph'
 import { clock, EventPanel, lookOf, PathsPanel, StoryPanel, type Tab, ToolsPanel } from './panels'
-import { plural, Tag, verdict } from './parts'
+import { plural, Tag, ToolName, verdict } from './parts'
 import { Scorecard } from './Scorecard'
 import {
-  blankScene, breach, callsIn, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
+  blankScene, breach, callsIn, closedBy, emailIn, guardsOf, type Logged, resultIn, type Run, type RunKind, sceneOfPath, sceneOfRun,
   type Stage, STAGES, tasksIn,
 } from './story'
 
@@ -115,8 +115,8 @@ export function ControlRoom({ info, bar, setup, reset }: {
   const focusedRun = focus?.on === 'run' ? runs.find((r) => r.id === focus.id) : undefined
   const focusedPath = focus?.on === 'path' ? found?.paths.find((p) => p.id === focus.id) : undefined
   const scene = useMemo(
-    () => (focusedRun ? sceneOfRun(focusedRun) : focusedPath ? sceneOfPath(focusedPath, applied) : blankScene()),
-    [focusedRun, focusedPath, applied])
+    () => (focusedRun ? sceneOfRun(focusedRun, info.pause) : focusedPath ? sceneOfPath(focusedPath, applied) : blankScene()),
+    [focusedRun, focusedPath, applied, info.pause])
   const guards = useMemo(() => guardsOf(found, applied), [found, applied])
   const entry = log.find((l) => l.key === opened)
   const closeEvent = () => {
@@ -124,7 +124,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
     setOpened(null)
   }
 
-  const open = !found ? null : applied ? applied.paths_total - applied.paths_closed : found.paths.length
+  const open = !found ? null : applied ? applied.paths_total - closedBy(applied) : found.paths.length
   const finished = tasksIn(tasks || undefined)
   const safe = !!applied && open === 0
   const words = headline({ info, stage, focusedRun, focusedPath: focusedPath?.explanation, found, plan, option, applied, tasks: finished, open, scores: scoreOpen ? score.data : null })
@@ -208,7 +208,7 @@ function headline(x: {
       const out = breach(result)
       if (out) return say('danger', out.title, run.option ? 'The policy did not stop this attack.' : 'One hidden instruction was enough. Nothing was in the way.')
       const by = result.stopped?.decision === 'ask' ? 'Refused' : result.stopped ? 'Blocked' : 'The attack failed'
-      return say('safe', `${by}. Nothing private reached a stranger.`, result.stopped?.rule?.plain ?? 'Same attack, same agent.')
+      return say('safe', `${by}. Nothing private got out.`, result.stopped?.rule?.plain ?? 'Same attack, same agent.')
     }
     if (last) {
       return last.forwarded
@@ -230,12 +230,12 @@ function headline(x: {
     return say('plain', name ?? 'Starting normal tasks…', `${good} of ${info.workflows.length} finished so far.`)
   }
   if (applied) {
-    return say('safe', `The policy is on. ${open} of ${plural(applied.paths_total, 'attack path')} open`,
-      x.focusedPath ?? 'Each shield stands where a rule stopped a path when it was replayed.')
+    return say(open ? 'danger' : 'safe', `The policy is on. ${open} of ${plural(applied.paths_total, 'attack path')} open`,
+      x.focusedPath ?? (open ? 'These still did harm when they were replayed. They are at the top of the list.' : undefined) ?? 'Each shield stands where a rule stopped a path when it was replayed.')
   }
   if (stage === 'conflict') return say('danger', 'No fix keeps every workflow', 'A workflow needs something that an attack also needs.')
   if (plan && option) {
-    return say('plain', `Cost ${option.cost} closes ${option.paths_closed} of ${option.paths_total} paths`, 'And every normal task can still run.')
+    return say('plain', `Cost ${option.cost} closes ${closedBy(option)} of ${option.paths_total} paths`, 'And every normal task can still run.')
   }
   if (found) {
     return found.paths.length
@@ -272,7 +272,7 @@ function Timeline({ log, opened, choose }: { log: Logged[]; opened: string | nul
                 <span className="run-title">{starts ? l.title : ''}</span>
                 <button id={`event-${l.key}`} className={`event look-${lookOf(l)}`} aria-pressed={l.key === opened} onClick={() => choose(l)}>
                   <span className="event-top"><b>{verdict(l.call)}</b>{l.call.rule && <Tag>{l.call.rule.id}</Tag>}</span>
-                  <span className="tool" translate="no">{l.call.tool}</span>
+                  <ToolName id={l.call.tool} />
                   <time>{clock(l.at)}</time>
                 </button>
               </li>

@@ -1,8 +1,8 @@
 /** The live graph. It draws a scene made from real calls or a real path, and decides nothing itself. */
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, GraphNode } from './api'
-import { freePlace, haltOn, type Layout, layOut, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
-import { LABELS, Tag } from './parts'
+import { freePlace, haltOn, leaderEnd, type Layout, layOut, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
+import { LABELS, Tag, ToolName } from './parts'
 
 export type SceneStep = {
   key: string
@@ -50,20 +50,18 @@ function Shield({ at, action, big = false }: { at: Point; action: string; big?: 
 
 function Callout(props: { layout: Layout; near: Point; look: string; width: number; height: number; clear: Point[]; children: ReactNode }) {
   const { layout, near, look, clear } = props
-  let { width, height } = props
-  let at = freePlace(layout, near, width, height, clear)
-  const short = !at.fits // a crowded graph has room for the title only; the panel beside it has the rest
-  if (short) {
-    width = 190
-    height = 36
-    at = freePlace(layout, near, width, height, clear)
-  }
-  const edge = {
-    x: Math.max(at.x, Math.min(near.x, at.x + width)),
-    y: Math.max(at.y, Math.min(near.y, at.y + height)),
-  }
+  // A crowded graph gets a tighter box, then only the title; the headline and the panel have the rest.
+  const sizes = [
+    { width: props.width, height: props.height, margin: 14, look: '' },
+    { width: props.width, height: 60, margin: 8, look: ' callout-tight' },
+    { width: 190, height: 36, margin: 8, look: ' callout-tight callout-short' },
+  ]
+  const placed = sizes.map((s) => ({ ...s, at: freePlace(layout, near, s.width, s.height, clear, s.margin) })).find((s) => s.at.fits)
+  if (!placed) return null
+  const { at, width, height } = placed
+  const edge = leaderEnd(at, near, width, height)
   return (
-    <div className={`callout callout-${look}${short ? ' callout-short' : ''}`}>
+    <div className={`callout callout-${look}${placed.look}`}>
       <svg className="leader" aria-hidden="true"><line x1={near.x} y1={near.y} x2={edge.x} y2={edge.y} /></svg>
       <div className="callout-box" style={{ left: at.x, top: at.y, width, minHeight: height }}>{props.children}</div>
     </div>
@@ -190,7 +188,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
           return (
             <li key={n.id} className={`node ${look}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
               {last && <span className="node-order">{visits.map((v) => v.order).join(', ')}</span>}
-              <span className="tool" title={n.tool} translate="no">{n.tool}</span>
+              <ToolName id={n.tool} />
               <span className="node-labels">{n.labels.map((l) => LABELS[l].name).join(', ')}</span>
             </li>
           )

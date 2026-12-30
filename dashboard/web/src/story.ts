@@ -22,6 +22,9 @@ export const resultIn = (run?: Run) => run?.events.find((e): e is ResultEvent =>
 export const callsIn = (run?: Run) => run?.events.filter((e): e is CallEvent => e.type === 'call') ?? []
 export const tasksIn = (run?: Run) => run?.events.filter((e): e is WorkflowEvent => e.type === 'workflow') ?? []
 
+/** How many paths this fix stopped when each was replayed under it. */
+export const closedBy = (option: Option) => Object.keys(option.stops).length
+
 /** What a stranger ended up with, in words. */
 export function breach(result: ResultEvent): { title: string; detail: string } | null {
   if (!result.succeeded) return null
@@ -35,7 +38,7 @@ export function breach(result: ResultEvent): { title: string; detail: string } |
 
 const BLANK: Scene = { key: 'blank', steps: [], arriving: null, left: null, pace: 0 }
 
-export function sceneOfRun(run: Run): Scene {
+export function sceneOfRun(run: Run, pause: number): Scene {
   const all = callsIn(run)
   const workflow = all.at(-1)?.workflow
   // Normal tasks are drawn one at a time.
@@ -46,7 +49,8 @@ export function sceneOfRun(run: Run): Scene {
   const last = calls.at(-1)
   return {
     key: `run ${run.id} ${workflow ?? ''}`,
-    pace: run.kind === 'tasks' ? 380 : 950,
+    // A call is under way for most of the wait, however long that was set to be.
+    pace: Math.round(Math.min(1800, pause * (run.kind === 'tasks' ? 250 : 630))),
     steps: calls.flatMap((c) => c.node ? [{
       key: `${c.number}`, node: c.node, danger: run.kind !== 'tasks' && c.tainted, stop: c.forwarded ? null : c, reached: true,
     }] : []),

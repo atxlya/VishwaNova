@@ -21,6 +21,7 @@ export type TrustedList = { name: string; kind: Destination['kind']; values: str
 export type AgentInfo = {
   id: string
   imported: boolean
+  pause: number // seconds the server waits after each live call
   nodes: GraphNode[] // empty until every label is confirmed
   has_attack: boolean
   tools: Tool[]
@@ -31,7 +32,7 @@ export type AgentInfo = {
 export type Agents = { example: string; imported: string[]; labels_by: string }
 export type ImportResult = { id: string; note: string | null }
 
-export type Path = { id: string; steps: string[]; nodes: string[]; risk: number; explanation: string; score_basis: string; new: boolean }
+export type Path = { id: string; steps: string[]; nodes: string[]; risk: number; label: string; explanation: string; score_basis: string; new: boolean }
 export type GraphNode = { id: string; tool: string; column: 'source' | 'private' | 'exit'; labels: Label[] }
 export type Analysis = {
   paths: Path[]

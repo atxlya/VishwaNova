@@ -151,3 +151,11 @@ def test_normal_tasks_can_report_each_call(client):
         calls = [e for e in sent if e["type"] == "call" and e["workflow"] == task["id"]]
         assert [c["tool"] for c in calls] == task["steps"]
         assert not any(c["by_attacker"] for c in calls)
+
+
+def test_each_path_has_a_short_label_and_the_whole_sentence(client):
+    paths = client.post("/api/analyse").json()["paths"]
+    tools = [t["id"] for t in client.get("/api/agent").json()["tools"]]
+    story = next(p for p in paths if p["steps"] == ["read_inbox", "read_file", "send_email"])
+    assert story["label"] == "Email steals a file"
+    assert all(len(p["label"]) < len(p["explanation"]) and not [t for t in tools if t in p["label"]] for p in paths)

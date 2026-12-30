@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import type { Control, Decision, Label } from './api'
 
 export const LABELS: Record<Label, { name: string; meaning: string }> = {
@@ -9,6 +9,11 @@ export const LABELS: Record<Label, { name: string; meaning: string }> = {
 }
 
 export const Tag = ({ children }: { children: ReactNode }) => <span className="tag" translate="no">{children}</span>
+
+/** A tool's name in full. If it must wrap, it wraps between its words. */
+export const ToolName = ({ id }: { id: string }) => (
+  <span className="tool" translate="no">{id.split(/(?<=[_.-])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>
+)
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>
 

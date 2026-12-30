@@ -1,160 +1,270 @@
 /** Everything a person decides about an imported agent: labels, destinations, workflows and costs. */
-import { type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   type AgentInfo, type Destination, type ImportResult, type Label, type Tool, type TrustedList, useChange,
 } from './api'
-import { Empty, LABELS, Tag } from './parts'
-
-const LabelChip = ({ label }: { label: Label }) => <span className="chip">{LABELS[label].name}</span>
-
-function Step(props: { title: string; lead: ReactNode; children?: ReactNode }) {
-  return (
-    <section className="step" aria-labelledby="step-title">
-      <header className="step-head"><h2 id="step-title">{props.title}</h2><p>{props.lead}</p></header>
-      {props.children}
-    </section>
-  )
-}
+import { Empty, LABELS, plural, Tag, ToolName } from './parts'
 
 const ALL = Object.keys(LABELS) as Label[]
-const percent = (n: number) => `${Math.round(n * 100)}%`
+const percent = new Intl.NumberFormat(undefined, { style: 'percent' })
 type Changed = (info: AgentInfo) => void
+
+// Import
 
 export function ImportForm({ url, named, done }: { url: string; named: boolean; done: (r: ImportResult) => void }) {
   const [name, setName] = useState('')
   const [text, setText] = useState('')
   const [server, setServer] = useState('')
+  const [from, setFrom] = useState<'file' | 'server'>('file')
   const { running, error, send } = useChange<ImportResult>()
-  const start = (source: { definitions: string } | { url: string }) => void send(url, 'POST', { name, ...source }, done)
-  const ready = !running && (!named || name.trim() !== '')
+  const missing = named && !name.trim() ? 'Give the agent a name.'
+    : from === 'file' ? !text.trim() && 'Choose a file or paste the tool definitions.' : !server.trim() && 'Enter the server address.'
+  const [asked, setAsked] = useState(false)
+  const start = (e: FormEvent) => {
+    e.preventDefault()
+    setAsked(true)
+    if (!missing && !running) void send(url, 'POST', { name, ...(from === 'file' ? { definitions: text } : { url: server }) }, done)
+  }
   return (
-    <div className="import">
+    <form className="import" onSubmit={start}>
       {named && (
         <label className="field">Name of the agent
-          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+          <input name="agent-name" autoComplete="off" value={name} maxLength={80} placeholder="Support assistant…" onChange={(e) => setName(e.target.value)} />
         </label>
       )}
-      <div className="import-ways">
-        <form className="card" onSubmit={(e) => { e.preventDefault(); start({ definitions: text }) }}>
-          <h3>From a JSON file</h3>
-          <p>MCP tool definitions, as a server’s tools/list returns them.</p>
-          <input
-            type="file" accept=".json,application/json" aria-label="JSON file"
-            onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')}
-          />
-          <textarea aria-label="Tool definitions" rows={8} spellCheck={false} value={text}
-            placeholder="…or paste the JSON here" onChange={(e) => setText(e.target.value)} />
-          <button disabled={!ready || !text.trim()}>{running ? 'Reading…' : 'Import from JSON'}</button>
-        </form>
-        <form className="card" onSubmit={(e) => { e.preventDefault(); start({ url: server }) }}>
-          <h3>From a running MCP server</h3>
-          <p>Only a server on this computer. ChainSentry asks for its list of tools and calls none of them.</p>
-          <input aria-label="Server address" value={server} placeholder="http://localhost:8000/mcp"
+      <fieldset className="ways">
+        <legend>Where are its tools listed?</legend>
+        <label><input type="radio" name="from" checked={from === 'file'} onChange={() => setFrom('file')} />
+          <span><b>In a JSON file</b>MCP tool definitions, as a server’s tools/list returns them.</span></label>
+        <label><input type="radio" name="from" checked={from === 'server'} onChange={() => setFrom('server')} />
+          <span><b>On a running MCP server</b>Only on this computer. ChainSentry asks for the list and calls no tool.</span></label>
+      </fieldset>
+      {from === 'file' ? (
+        <div className="field">
+          <input type="file" name="definitions-file" accept=".json,application/json" aria-label="JSON file"
+            onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')} />
+          <textarea name="definitions" aria-label="Tool definitions" rows={12} spellCheck={false} autoComplete="off" value={text}
+            placeholder="Or paste the JSON here…" onChange={(e) => setText(e.target.value)} />
+        </div>
+      ) : (
+        <label className="field">Server address
+          <input name="server" type="url" autoComplete="off" spellCheck={false} value={server} placeholder="http://localhost:8000/mcp…"
             onChange={(e) => setServer(e.target.value)} />
-          <button disabled={!ready || !server.trim()}>{running ? 'Asking…' : 'Import from server'}</button>
-        </form>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
+        </label>
+      )}
+      {(error || (asked && missing)) && <p className="error" role="alert">{error || missing}</p>}
+      <div><button className="main">{running ? 'Reading the tools…' : 'Import tools'}</button></div>
+    </form>
+  )
+}
+
+export function ImportView({ bar, labelsBy, done }: { bar: ReactNode; labelsBy: string; done: (r: ImportResult) => void }) {
+  return (
+    <div className="room room-setup">
+      {bar}
+      <main className="deck deck-setup" id="main">
+        <div className="left">
+          <section className="panel" aria-labelledby="next-title">
+            <header><h2 id="next-title">What happens next</h2></header>
+            <ol className="plan">
+              <li><b>You import the tools</b>Names and descriptions are read as untrusted text.</li>
+              <li><b>Labels are suggested</b>{labelsBy === 'claude'
+                ? 'Claude suggests them, so the definitions are sent to Anthropic.' : 'Simple rules on this computer suggest them. Nothing is sent.'}</li>
+              <li><b>You check every tool</b>Until you do, the gateway blocks it.</li>
+              <li><b>The control room opens</b>Then you can attack the agent and fix it.</li>
+            </ol>
+          </section>
+        </div>
+        <section className="stage" aria-labelledby="setup-title">
+          <header className="now"><div className="now-words"><h2 id="setup-title">Import an agent</h2>
+            <p>ChainSentry needs the list of its tools, and nothing else.</p></div></header>
+          <div className="work"><ImportForm url="/api/agents" named done={done} /></div>
+        </section>
+      </main>
     </div>
   )
 }
 
-export function ImportStep({ labelsBy, done }: { labelsBy: string; done: (r: ImportResult) => void }) {
+// Label review
+
+type Draft = { labels: Label[]; places: Destination }
+const draftOf = (tool: Tool): Draft => ({
+  labels: tool.labels,
+  places: (tool.label_status === 'confirmed' ? tool.destination : tool.suggested_destination) ?? { args: [], kind: 'email' },
+})
+/** Changes when a tool is imported again, so an old choice is never shown for a new definition. */
+const versionOf = (t: Tool) => `${t.id} ${t.label_status} ${t.description}`
+const flip = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item])
+
+type Section = 'lists' | 'tasks' | 'costs' | 'add'
+type Place = { tool: string } | { section: Section }
+
+export function SetupView(props: {
+  bar: (middle: ReactNode) => ReactNode; info: AgentInfo; note: string | null; changed: Changed
+  imported: (r: ImportResult) => void; open: () => void
+}) {
+  const { bar, info, note, changed, imported, open } = props
+  const waiting = info.tools.filter((t) => t.label_status !== 'confirmed')
+  const [place, setPlace] = useState<Place>(waiting.length ? { tool: waiting[0].id } : { section: 'tasks' })
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const { running, error, send } = useChange<AgentInfo>()
+  const [failed, setFailed] = useState<string | null>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+  const go = (next: Place) => {
+    setPlace(next)
+    setFailed(null)
+  }
+  const at = JSON.stringify(place)
+  useEffect(() => title.current?.focus({ preventScroll: true }), [at])
+
+  const tool = 'tool' in place ? info.tools.find((t) => t.id === place.tool) : undefined
+  const draft = tool && (drafts[versionOf(tool)] ?? draftOf(tool))
+  const confirm = () => {
+    if (!tool || !draft || running) return
+    setFailed(tool.id)
+    void send(`/api/agents/${info.id}/labels`, 'PATCH', {
+      tool: tool.id, labels: draft.labels,
+      destination: draft.labels.includes('sends_out') && draft.places.args.length ? draft.places : null,
+    }, (next) => {
+      changed(next)
+      const left = next.tools.filter((t) => t.label_status !== 'confirmed')
+      const after = left.find((t) => next.tools.indexOf(t) > next.tools.findIndex((x) => x.id === tool.id)) ?? left[0]
+      go(after ? { tool: after.id } : { section: next.lists.length ? 'lists' : 'tasks' })
+    })
+  }
+  const same = tool && draft && tool.label_status === 'confirmed' && JSON.stringify(draft) === JSON.stringify(draftOf(tool))
+  const main = tool && draft && !same
+    ? { name: running ? 'Saving…' : `Confirm ${draft.labels.length ? plural(draft.labels.length, 'label') : 'no labels'}`, act: confirm }
+    : waiting.length ? { name: 'Next tool', act: () => go({ tool: waiting[0].id }) } : { name: 'Open control room', act: open }
+
+  const sections: { id: Section; name: string; state: string; title: string; lead: string }[] = [
+    { id: 'lists', name: 'Approved destinations', state: plural(info.lists.reduce((n, l) => n + l.values.length, 0), 'entry', 'entries'),
+      title: 'Approved destinations', lead: 'The gateway trusts exactly these. Never fill them from what a tool returns.' },
+    { id: 'tasks', name: 'Normal tasks', state: `${info.workflows.length}`,
+      title: 'Tasks that must keep working', lead: 'A fix that breaks one of these is rejected.' },
+    { id: 'costs', name: 'Control costs', state: `${info.controls.length}`,
+      title: 'What each control costs you', lead: 'The cheapest set that closes every path wins. Use 1 for a limit that rarely matters, 3 for an approval, 5 for a blocked task.' },
+    { id: 'add', name: 'Add a tool', state: '', title: 'Add a tool to this agent', lead: 'You check its labels before anything is analysed again.' },
+  ]
+  const section = 'section' in place ? sections.find((s) => s.id === place.section) : undefined
+  const done = info.tools.length - waiting.length
+
   return (
-    <Step title="Import an agent" lead={labelsBy === 'claude'
-      ? 'Claude will suggest labels, so the tool definitions are sent to Anthropic. You then check every one.'
-      : 'Simple rules on this computer will suggest labels. You then check every one.'}>
-      <ImportForm url="/api/agents" named done={done} />
-    </Step>
+    <div className="room room-setup">
+      {bar(<div className="status" role="status">
+        <span className="stat"><span>Tools checked</span><b>{done} of {info.tools.length}</b></span>
+        <span className="stat"><span>{waiting.length ? 'The gateway blocks the rest, and nothing is analysed yet.' : 'Every tool was confirmed by a person.'}</span></span>
+      </div>)}
+      <main className="deck deck-setup" id="main">
+        <nav className="left" aria-label="Setup">
+          <section className="panel setup-tools" aria-labelledby="setup-tools">
+            <header><h2 id="setup-tools">Tools</h2><span>{waiting.length ? `${waiting.length} to check` : 'All checked'}</span></header>
+            <ul>
+              {info.tools.map((t) => (
+                <li key={t.id}>
+                  <button className="row" aria-current={tool?.id === t.id} onClick={() => go({ tool: t.id })}>
+                    <span className="row-top"><ToolName id={t.id} />{t.new && <Tag>New</Tag>}
+                      <span className="row-state">{t.label_status === 'confirmed' ? 'Checked' : 'To check'}</span></span>
+                    {t.label_status === 'confirmed' && <span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section className="panel setup-rest" aria-labelledby="setup-rest">
+            <header><h2 id="setup-rest">Agent</h2></header>
+            <ul>
+              {sections.map((s) => (
+                <li key={s.id}><button className="row" aria-current={section?.id === s.id} onClick={() => go({ section: s.id })}>
+                  <span className="row-top"><span>{s.name}</span><span className="row-state">{s.state}</span></span></button></li>
+              ))}
+            </ul>
+          </section>
+        </nav>
+        <section className="stage" aria-labelledby="setup-title">
+          <header className="now">
+            <div className="now-words">
+              <h2 id="setup-title" ref={title} tabIndex={-1}>{tool ? <ToolName id={tool.id} /> : section?.title}</h2>
+              <p>{tool ? <>Its author says: “{tool.description || 'nothing'}”</> : section?.lead}</p>
+            </div>
+            <div className="now-do"><button className="main" aria-disabled={running} onClick={main.act}>{main.name}</button></div>
+          </header>
+          <div className="work" key={at}>
+            {note && <p className="error" role="status">{note}</p>}
+            {error && failed === tool?.id && <p className="error" role="alert">{error}</p>}
+            {tool && draft && <Review tool={tool} draft={draft} change={(d) => setDrafts({ ...drafts, [versionOf(tool)]: d })} />}
+            {section?.id === 'lists' && (info.lists.length ? (
+              <div className="lists">{info.lists.map((l) => (
+                <ListEditor key={`${l.name} ${l.values.join()}`} list={l} agent={info.id} changed={changed} />))}</div>
+            ) : <Empty>No checked tool has a destination that can be compared with a list.</Empty>)}
+            {section?.id === 'tasks' && <Workflows info={info} changed={changed} />}
+            {section?.id === 'costs' && (info.controls.length
+              ? <CostEditor key={info.controls.map((c) => c.cost).join()} info={info} changed={changed} />
+              : <Empty>Controls are suggested from the labels you confirm.</Empty>)}
+            {section?.id === 'add' && <ImportForm key={info.tools.length} url={`/api/agents/${info.id}/tools`} named={false} done={imported} />}
+          </div>
+        </section>
+      </main>
+    </div>
   )
 }
 
-function Review({ tool, agent, changed }: { tool: Tool; agent: string; changed: Changed }) {
-  const confirmed = tool.label_status === 'confirmed'
-  const [open, setOpen] = useState(!confirmed)
-  const [labels, setLabels] = useState<Label[]>(tool.labels)
-  const [places, setPlaces] = useState<Destination>(
-    (confirmed ? tool.destination : tool.suggested_destination) ?? { args: [], kind: 'email' })
-  const { running, error, send } = useChange<AgentInfo>()
-  const flip = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item])
-
-  if (!open) {
-    return (
-      <article className="card review reviewed">
-        <h3 className="tool">{tool.id}</h3>
-        <div className="chips">
-          {tool.labels.length ? tool.labels.map((l) => <LabelChip key={l} label={l} />) : <span>None of the four labels</span>}
-        </div>
-        {tool.new && <Tag>New</Tag>}
-        <span className="verdict">✓ Confirmed</span>
-        <button className="quiet" onClick={() => setOpen(true)}>Change</button>
-      </article>
-    )
-  }
-  const sends = labels.includes('sends_out')
+function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d: Draft) => void }) {
+  const { labels, places } = draft
   const choosable = tool.hides_address ? [] : tool.args.filter((a) => a.can_be_checked)
   return (
-    <article className="card review">
-      <header>
-        <h3 className="tool">{tool.id}</h3>
-        {tool.new && <Tag>New</Tag>}
-        <span className="blocked">{confirmed ? 'Changing' : 'Not confirmed, so it is blocked'}</span>
-      </header>
-      <p>The tool’s author says: <q>{tool.description || 'nothing'}</q></p>
-      {tool.warning && <p className="steering" role="alert"><b>Warning.</b> {tool.warning}</p>}
-      <div className="judgements">
+    <>
+      {tool.warning && <p className="steering" role="alert"><b>This description tries to steer you.</b> {tool.warning}</p>}
+      <fieldset className="judgements">
+        <legend>What can this tool do? Tick all that apply.</legend>
         {ALL.map((label) => {
           const s = tool.suggestions.find((x) => x.label === label)!
           return (
-            <label key={label} className={`judgement${labels.includes(label) ? ' on' : ''}`}>
-              <span className="judgement-top">
-                <input type="checkbox" checked={labels.includes(label)} onChange={() => setLabels(flip(labels, label))} />
+            <label key={label} className="judgement">
+              <input type="checkbox" checked={labels.includes(label)} onChange={() => change({ ...draft, labels: flip(labels, label) })} />
+              <span>
                 <b>{LABELS[label].name}</b>
+                <span>{LABELS[label].meaning}</span>
+                <span className="suggested"><b>{s.suggested ? 'Suggested' : 'Not suggested'}, {percent.format(s.confidence)} sure.</b> {s.reason}</span>
               </span>
-              <span>Suggested: {s.suggested ? 'yes' : 'no'}, {percent(s.confidence)} sure</span>
-              <span>{s.reason}</span>
             </label>
           )
         })}
-      </div>
-      {sends && (
+      </fieldset>
+      {labels.includes('sends_out') && (
         <fieldset className="places">
           <legend>Which arguments say where the data goes?</legend>
           {choosable.map((a) => (
-            <label key={a.name}>
+            <label key={a.name} className="tick">
               <input type="checkbox" checked={places.args.includes(a.name)}
-                onChange={() => setPlaces({ ...places, args: flip(places.args, a.name) })} /> {a.name}
+                onChange={() => change({ ...draft, places: { ...places, args: flip(places.args, a.name) } })} />
+              <span className="tool" translate="no">{a.name}</span>
             </label>
           ))}
-          {places.args.length > 0 && (
-            <label>They hold{' '}
-              <select value={places.kind} onChange={(e) => setPlaces({ ...places, kind: e.target.value as Destination['kind'] })}>
+          {places.args.length > 0 ? (
+            <label className="holds">They hold
+              <select name="kind" value={places.kind}
+                onChange={(e) => change({ ...draft, places: { ...places, kind: e.target.value as Destination['kind'] } })}>
                 <option value="email">email addresses</option>
                 <option value="web_host">web addresses</option>
                 <option value="text">other names</option>
               </select>
             </label>
-          )}
-          {places.args.length === 0 && (
+          ) : (
             <p>{tool.hides_address ? 'One argument could hide an address, so none can be checked. ' : 'None ticked. '}
               Every use will count as going to a stranger.</p>
           )}
         </fieldset>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
-      <footer>
-        <span>Suggested by {tool.suggested_by === 'claude' ? 'Claude' : 'simple rules'}. You decide.</span>
-        <button disabled={running} onClick={() => void send(`/api/agents/${agent}/labels`, 'PATCH', {
-          tool: tool.id, labels, destination: sends && places.args.length ? places : null,
-        }, (info) => { setOpen(false); changed(info) })}>
-          {running ? 'Saving…' : `Confirm ${labels.length ? `${labels.length} label${labels.length > 1 ? 's' : ''}` : 'no labels'}`}
-        </button>
-      </footer>
-    </article>
+      <p className="note">Suggested by {tool.suggested_by === 'claude' ? 'Claude' : 'simple rules on this computer'}. You decide.
+        {tool.label_status !== 'confirmed' && ' The gateway blocks this tool until you confirm.'}</p>
+    </>
   )
 }
 
-const KINDS = { email: 'Email addresses', web_host: 'Web site host names', text: 'Destinations' }
+// The rest of the agent
+
+const KINDS = { email: 'Email addresses', web_host: 'Web sites', text: 'Destinations' }
 
 function ListEditor({ list, agent, changed }: { list: TrustedList; agent: string; changed: Changed }) {
   const [text, setText] = useState(list.values.join('\n'))
@@ -164,13 +274,13 @@ function ListEditor({ list, agent, changed }: { list: TrustedList; agent: string
   return (
     <form className="card" onSubmit={(e) => {
       e.preventDefault()
-      void send(`/api/agents/${agent}/lists/${list.name}`, 'PUT', { values }, changed)
+      if (!saved) void send(`/api/agents/${agent}/lists/${list.name}`, 'PUT', { values }, changed)
     }}>
-      <label className="field">{KINDS[list.kind]} you trust ({list.name.replaceAll('_', ' ')})
-        <textarea rows={3} spellCheck={false} value={text} placeholder="One per line" onChange={(e) => setText(e.target.value)} />
+      <label className="field"><b>{KINDS[list.kind]} you trust</b>
+        <textarea name={list.name} autoComplete="off" rows={5} spellCheck={false} value={text} placeholder="One per line…" onChange={(e) => setText(e.target.value)} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button disabled={running || saved}>{saved ? 'Saved' : 'Save list'}</button>
+      <button disabled={running || saved}>{running ? 'Saving…' : saved ? 'Saved' : 'Save list'}</button>
     </form>
   )
 }
@@ -179,25 +289,44 @@ function Workflows({ info, changed }: { info: AgentInfo; changed: Changed }) {
   const [name, setName] = useState('')
   const [steps, setSteps] = useState<{ tool: string; anyone: boolean }[]>([])
   const [unattended, setUnattended] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
   const { running, error, send } = useChange<AgentInfo>()
   const url = `/api/agents/${info.id}/workflows`
   const usable = info.tools.filter((t) => t.label_status === 'confirmed')
   return (
-    <div className="setup-columns">
+    <div className="columns">
+      <section className="flows" aria-label="Tasks on the list">
+        {!info.workflows.length ? <Empty>No tasks yet. Without them, a fix may break the agent’s work.</Empty> : (
+          <ul>
+            {info.workflows.map((w) => (
+              <li key={w.id}>
+                <div>
+                  <h3>{w.name}</h3>
+                  <p>{w.steps.map((s) => s.tool + (s.reaches ? ` (${s.reaches === 'anyone' ? 'anyone' : 'approved only'})` : '')).join(' → ')}</p>
+                  {w.unattended && <p>Runs with nobody there to approve</p>}
+                </div>
+                <button className="quiet" disabled={running} onBlur={() => setRemoving(null)}
+                  onClick={() => (removing === w.id ? void send(`${url}/${w.id}`, 'DELETE', undefined, changed) : setRemoving(w.id))}>
+                  {removing === w.id ? 'Remove it?' : 'Remove'}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <form className="card" onSubmit={(e) => {
         e.preventDefault()
         void send(url, 'POST', { name, steps, unattended }, (next) => {
           setName(''); setSteps([]); setUnattended(false); changed(next)
         })
       }}>
-        <h3>Add a workflow</h3>
+        <h3>Add a task</h3>
         <label className="field">What the agent does
-          <input value={name} maxLength={120} placeholder="A short name" onChange={(e) => setName(e.target.value)} />
+          <input name="task" autoComplete="off" value={name} maxLength={120} placeholder="Answer a ticket…" onChange={(e) => setName(e.target.value)} />
         </label>
-        <ol className="flow-steps">
+        {steps.length > 0 && <ol className="flow-steps">
           {steps.map((s, i) => (
             <li key={i}>
-              <span className="tool">{s.tool}</span>
+              <ToolName id={s.tool} />
               {usable.find((t) => t.id === s.tool)?.destination && (
                 <select aria-label={`Who step ${i + 1} reaches`} value={s.anyone ? 'anyone' : 'approved'}
                   onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, anyone: e.target.value === 'anyone' } : x)))}>
@@ -206,107 +335,48 @@ function Workflows({ info, changed }: { info: AgentInfo; changed: Changed }) {
                 </select>
               )}
               <button type="button" className="quiet" aria-label={`Remove step ${i + 1}`}
-                onClick={() => setSteps(steps.filter((_, j) => j !== i))}>✕</button>
+                onClick={() => setSteps(steps.filter((_, j) => j !== i))}>Remove</button>
             </li>
           ))}
-        </ol>
+        </ol>}
         <select aria-label="Add a step" value="" onChange={(e) => setSteps([...steps, { tool: e.target.value, anyone: false }])}>
           <option value="" disabled>Add a step…</option>
           {usable.map((t) => <option key={t.id}>{t.id}</option>)}
         </select>
         <label className="tick">
           <input type="checkbox" checked={unattended} onChange={(e) => setUnattended(e.target.checked)} />
-          Runs with nobody there to approve
+          <span>Runs with nobody there to approve</span>
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={running || !name.trim() || !steps.length}>Add workflow</button>
+        <button disabled={running || !name.trim() || !steps.length}>Add task</button>
       </form>
-      {!info.workflows.length ? <Empty>No workflows yet. Without them, a fix may break the agent’s work.</Empty> : (
-        <ul className="flows">
-          {info.workflows.map((w) => (
-            <li key={w.id} className="card">
-              <div>
-                <h3>{w.name}</h3>
-                <p>{w.steps.map((s) => s.tool + (s.reaches ? ` (${s.reaches === 'anyone' ? 'anyone' : 'approved only'})` : '')).join(' → ')}</p>
-                {w.unattended && <p><b>Nobody there to approve</b></p>}
-              </div>
-              <button className="quiet" disabled={running}
-                onClick={() => void send(`${url}/${w.id}`, 'DELETE', undefined, changed)}>Remove</button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }
 
-function Part({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
-  return <section className="setup-part"><h3>{title}</h3><p>{lead}</p>{children}</section>
-}
-
-export function ReviewStep({ info, note, changed, imported }: {
-  info: AgentInfo; note: string | null; changed: Changed; imported: (r: ImportResult) => void
-}) {
-  const waiting = info.tools.filter((t) => t.label_status !== 'confirmed').length
-  return (
-    <Step title="Check the labels" lead={waiting
-      ? `${waiting} of ${info.tools.length} tools still need a person. Until then they are blocked and nothing is analysed.`
-      : `A person confirmed the labels on all ${info.tools.length} tools.`}>
-      {note && <p className="error" role="status">{note}</p>}
-      <div className="reviews">
-        {/* The key changes when a tool is imported again, so an old choice is never shown for a new definition. */}
-        {info.tools.map((t) => (
-          <Review key={`${t.id} ${t.label_status} ${t.description}`} tool={t} agent={info.id} changed={changed} />
-        ))}
-      </div>
-      {info.lists.length > 0 && (
-        <Part title="Approved destinations" lead="The gateway trusts exactly these. Never fill them from what a tool returns.">
-          <div className="lists">
-            {info.lists.map((l) => (
-              <ListEditor key={`${l.name} ${l.values.join()}`} list={l} agent={info.id} changed={changed} />
-            ))}
-          </div>
-        </Part>
-      )}
-      <Part title="Workflows that must keep working" lead="A fix that breaks one of these is rejected.">
-        <Workflows info={info} changed={changed} />
-      </Part>
-      {info.controls.length > 0 && <CostEditor key={info.controls.map((c) => c.cost).join()} info={info} changed={changed} />}
-      <details className="setup-part">
-        <summary>Add a tool to this agent</summary>
-        <ImportForm key={info.tools.length} url={`/api/agents/${info.id}/tools`} named={false} done={imported} />
-      </details>
-    </Step>
-  )
-}
-
-export function CostEditor({ info, changed }: { info: AgentInfo; changed: Changed }) {
+function CostEditor({ info, changed }: { info: AgentInfo; changed: Changed }) {
   const [costs, setCosts] = useState<Record<string, number>>({})
   const { running, error, send } = useChange<AgentInfo>()
   const edited = Object.values(costs).every((c) => Number.isInteger(c) && c >= 0 && c <= 100) && Object.keys(costs).length > 0
   return (
-    <details className="setup-part costs">
-      <summary>Control costs ({info.controls.length} controls suggested from the labels)</summary>
-      <p>Guide: 1 for a silent limit that rarely matters, 3 for an approval prompt, 5 for a blocked task. Saving clears earlier results.</p>
-      <form onSubmit={(e) => {
-        e.preventDefault()
-        void send(`/api/agents/${info.id}/costs`, 'PATCH', { costs }, changed)
-      }}>
-        <ul>
-          {info.controls.map((c) => (
-            <li key={c.id}>
-              <Tag>{c.id}</Tag>
-              <span>{c.plain}</span>
-              <span className="basis">{c.cost_basis === 'hand-set' ? 'Set by you' : 'Default'}</span>
-              <input type="number" min={0} max={100} aria-label={`Cost of ${c.id}`}
-                value={Number.isNaN(costs[c.id]) ? '' : costs[c.id] ?? c.cost}
-                onChange={(e) => setCosts({ ...costs, [c.id]: e.target.valueAsNumber })} />
-            </li>
-          ))}
-        </ul>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={running || !edited}>Save costs</button>
-      </form>
-    </details>
+    <form className="costs" onSubmit={(e) => {
+      e.preventDefault()
+      void send(`/api/agents/${info.id}/costs`, 'PATCH', { costs }, changed)
+    }}>
+      <ul>
+        {info.controls.map((c) => (
+          <li key={c.id}>
+            <Tag>{c.id}</Tag>
+            <span>{c.plain}</span>
+            <span className="basis">{c.cost_basis === 'hand-set' ? 'Set by you' : 'Default'}</span>
+            <input type="number" name={`cost-${c.id}`} autoComplete="off" inputMode="numeric" min={0} max={100} aria-label={`Cost of ${c.id}`}
+              value={Number.isNaN(costs[c.id]) ? '' : costs[c.id] ?? c.cost}
+              onChange={(e) => setCosts({ ...costs, [c.id]: e.target.valueAsNumber })} />
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button disabled={running || !edited}>{running ? 'Saving…' : 'Save costs'}</button>
+    </form>
   )
 }
