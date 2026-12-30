@@ -35,7 +35,8 @@ def _check(agent: Agent) -> None:
         ids = [item.id for item in kind]
         if len(ids) != len(set(ids)):
             raise AgentError(f"duplicate id in {ids}")
-    exact_lists(agent, agent.trusted_lists)
+    # Kept in exact form, so that everything that reads the lists agrees with the gateway.
+    agent.trusted_lists = exact_lists(agent, agent.trusted_lists)
     known = {t.id for t in agent.tools}
     used = [*agent.risk, *(c.tool for c in agent.controls if c.tool),
             *(s.tool for w in agent.workflows for s in w.steps)]
@@ -46,4 +47,7 @@ def _check(agent: Agent) -> None:
     for workflow in agent.workflows:
         for step in workflow.steps:
             for arg, constraint in step.arg_constraints.items():
-                check_against_tool(parse_list_check(f"{arg} {constraint}"), agent.tool(step.tool))
+                check = parse_list_check(f"{arg} {constraint}")
+                check_against_tool(check, agent.tool(step.tool))
+                if check.wants_trusted and not agent.trusted_lists.get(check.trusted_list):
+                    raise AgentError(f"{workflow.id} needs an approved destination, but {check.trusted_list} is empty")

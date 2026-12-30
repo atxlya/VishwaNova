@@ -143,7 +143,7 @@ export function ControlRoom({ info, bar, setup, reset }: {
     <div className="room">
       {bar(
         <div className="status" role="status">
-          <span className={`protection ${safe ? 'is-safe' : 'is-open'}`}><i aria-hidden="true" />{safe ? 'Protected' : 'Unprotected'}</span>
+          <span className={`protection ${safe ? 'is-safe' : 'is-open'}`}><i aria-hidden="true" />{safe ? 'Paths closed' : 'Unprotected'}</span>
           <span className="stat"><span>Open attack paths</span><b className={open ? 'bad' : open === 0 ? 'good' : 'unknown'}>{open ?? 'Not searched'}</b></span>
           <span className="stat"><span>Normal tasks working</span><b className={!finished.length ? 'unknown' : tasks && tasks.done && finished.every((t) => t.finished) ? 'good' : ''}>
             {finished.length ? `${finished.filter((t) => t.finished).length} of ${info.workflows.length}` : 'Not run'}</b></span>

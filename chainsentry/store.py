@@ -71,6 +71,9 @@ def _build_tool(definition: ToolDefinition, labels: list[Label], destination: De
         if any(a.holds == Holds.OPAQUE for a in definition.args):
             raise StoreError(f"{definition.name} has an argument that could hide another address, so its "
                              "destination cannot be checked.")
+        if left := [a.name for a in definition.args if a.destination and a.name not in checked]:
+            raise StoreError(f"{definition.name}: {', '.join(left)} may also say where data goes, and would not be "
+                             "checked. Tick every such argument, or none if they hold different kinds of address.")
         slug = "_".join(words(" ".join(destination.args)))
         name, trusted = CHECKED_AS.get(destination.kind, ("destination", f"approved_{slug}_values"))
         while name in set(by_name) - checked:

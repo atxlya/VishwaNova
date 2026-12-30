@@ -1,5 +1,6 @@
 """Turn controls into policy rules, write and read policy files, and decide on a call."""
 import json
+import re
 
 import yaml
 
@@ -64,13 +65,20 @@ def decide(agent: Agent, rules: list[Rule], tool_id: str, tainted: bool, private
     return rule.action if rule else Action.ALLOW
 
 
+def _quoted(text: str) -> str:
+    """JSON writes a character such as an emoji as two halves, which YAML does not join up again."""
+    def whole(halves: re.Match) -> str:
+        return f"\\U{ord(json.loads(chr(34) + halves[0] + chr(34))):08x}"
+    return re.sub(r"\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}", whole, json.dumps(text))
+
+
 def _scalar(text: str) -> str:
     """Leave a plain name bare; quote anything YAML could read differently."""
     try:
         plain = yaml.safe_load(text) == text and "\n" not in text and "#" not in text
     except yaml.YAMLError:
         plain = False
-    return text if plain else json.dumps(text)
+    return text if plain else _quoted(text)
 
 
 def policy_yaml(agent: Agent, control_ids: list[str]) -> str:
@@ -89,10 +97,10 @@ def policy_yaml(agent: Agent, control_ids: list[str]) -> str:
     for r in rules:
         lines += [f"  - id: {_scalar(r.id)}",
                   f"    tool: {_scalar(r.tool)}",
-                  f"    when: {json.dumps(r.when)}",
+                  f"    when: {_quoted(r.when)}",
                   f"    action: {r.action}"]
         if r.reason:
-            lines.append(f"    reason: {json.dumps(r.reason)}")
+            lines.append(f"    reason: {_quoted(r.reason)}")
     return "\n".join(lines) + "\n"
 
 

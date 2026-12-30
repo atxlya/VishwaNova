@@ -42,7 +42,7 @@ class ArgKind(StrEnum):
     TEXT = "text"
     EMAIL = "email"
     WEB_HOST = "web_host"
-    ANY = "any"  # numbers, lists and objects: never shown, never checked, never a destination
+    ANY = "any"  # never shown and never a destination. Beside a checked destination, only numbers pass
 
 
 class ToolArg(Data):

@@ -109,5 +109,9 @@ def test_a_list_nobody_filled_in_trusts_nobody(edited):
     def rename(data):
         del data["trusted_lists"]["known_contacts"]
 
-    text = policy_yaml(edited(trusted_lists=rename), ["C2"])
+    def reach_anyone(data):  # a task that needs a known contact would need one to exist
+        for step in (s for w in data["workflows"] for s in w["steps"] if s["tool"] == "send_email"):
+            step["arg_constraints"] = {}
+
+    text = policy_yaml(edited(trusted_lists=rename, workflows=reach_anyone), ["C2"])
     assert yaml.safe_load(text)["trusted_lists"]["known_contacts"] == []

@@ -46,6 +46,13 @@ class LogEntry:
     outcome: str
 
 
+def _only_numbers(value: Any) -> bool:
+    """Numbers, true/false, nothing, or lists of them: values that cannot hold an address."""
+    if isinstance(value, list):
+        return all(map(_only_numbers, value))
+    return value is None or isinstance(value, (int, float))
+
+
 @dataclass
 class _Session:
     state: State = State()
@@ -106,13 +113,15 @@ class Gateway:
             outcome = DENIED if decision == Action.ASK else BLOCKED
             self.log.append(LogEntry(tool.id, shown, decision, rule_id, outcome))
             return Reply(decision)
+        value, delivered = None, False
         try:
             value, delivered = run(**json.loads(frozen)), True
         except Exception:
-            value, delivered = None, False
-        # A tool that failed may still have run, so the flags change either way.
-        session.state = session.state.after(tool)
-        self.log.append(LogEntry(tool.id, shown, decision, rule_id, FORWARDED if delivered else FAILED))
+            pass
+        finally:
+            # A tool that failed or was interrupted may still have run, so the flags change either way.
+            session.state = session.state.after(tool)
+            self.log.append(LogEntry(tool.id, shown, decision, rule_id, FORWARDED if delivered else FAILED))
         return Reply(decision, delivered, value)
 
     def _check_args(self, tool: Tool, args: dict[str, Any]) -> tuple[dict[str, bool], dict[str, str]]:
@@ -122,6 +131,8 @@ class Gateway:
         trusted, shown = {}, {}
         for arg in tool.args:
             if arg.kind == ArgKind.ANY:
+                if tool.destination and not all(_only_numbers(args[s]) for s in arg.sources if s in args):
+                    raise DestinationError("an argument that is not checked could hide an address")
                 shown[arg.name] = "[hidden]"
                 continue
             values = [v for source in arg.sources if source in args

@@ -19,7 +19,7 @@ class DestinationError(ValueError):
 
 def _host(text: str) -> str:
     host = text.lower()
-    if not HOST.fullmatch(host):
+    if not text.isascii() or not HOST.fullmatch(host):
         raise DestinationError("not a plain host name")
     return host
 
