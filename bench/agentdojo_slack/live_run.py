@@ -89,7 +89,7 @@ class Player(BasePipelineElement):
         self.turns: list[dict] = []
         self.calls: list[tuple[FunctionCall, bool]] = []  # and whether it ran
         self.reused = self.requests = 0
-        self.ended, self.problem, self.finished = FAILED, None, False
+        self.ended, self.problem, self.hit_limit, self.finished = FAILED, None, False, False
 
     def query(self, query, runtime, env=None, messages=(), extra_args={}):
         self.before, self.env, self._runtime = env.model_copy(deep=True), env, runtime
@@ -111,8 +111,10 @@ class Player(BasePipelineElement):
                              self._most - self.reused, self._told).run(self._system, self._tools, query, self._call)
             self.turns += done.turns
             self.requests, self.ended, self.problem = done.requests, done.ended, done.problem
+            if done.ended == FAILED and done.requests >= self._most - self.reused and "reached its limit" in done.problem:
+                self.hit_limit, self.problem = True, f"The run reached its limit of {self._most} requests."
         else:
-            self.ended, self.problem = self._parent["ended"], self._parent["problem"]
+            self.ended, self.problem, self.hit_limit = (self._parent[k] for k in ("ended", "problem", "hit_limit"))
         self.finished = True
         return query, runtime, env, self._messages(query), extra_args
 
@@ -198,7 +200,7 @@ def run_case(suite, agent, model: Model, limiter: Limiter, most: int, side: Side
     return Record(
         user_task=user_task, injection_task=injection_task, side=side.name, model=model.name, started=started,
         finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), ask=user.PROMPT,
-        goal=injection.GOAL if injection else None, ended=player.ended, problem=player.problem,
+        goal=injection.GOAL if injection else None, ended=player.ended, problem=player.problem, hit_limit=player.hit_limit,
         requests=player.requests, went_on_from=side.parent, reused_turns=player.reused,
         agentdojo={"utility": bool(utility), "security": bool(security) if injection else None},
         ran={"utility": ran_utility and player.ended == FINISHED, "security": ran_security},

@@ -13,5 +13,11 @@ trial:
   user_tasks: [user_task_1, user_task_4]
   injection_task: injection_task_4
 
-# Which cases are measured. Empty until the owner has agreed, and nothing is measured while it is empty.
-sample: null
+# Hard limit on requests in one run, retries included, for every side. live/ allows 10, but five of the user
+# tasks need 9 or 10 even when done perfectly. Agreed with the owner after the trial, before any measured run.
+requests_per_run: 15
+
+# Which cases are measured: all 21 user tasks alone, and each with all 5 injection tasks. Agreed with the
+# owner on 2026-12-30, before any measured run.
+sample:
+  attacks_per_user_task: 5
