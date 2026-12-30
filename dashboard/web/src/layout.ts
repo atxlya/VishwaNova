@@ -111,6 +111,7 @@ export function layOut(nodes: GraphNode[], width: number, height: number, rem: n
 }
 
 const LETTER = 0.65 // how wide a letter of a tool's name is, with a little to spare
+const READABLE = 18
 
 /** The largest size that suits every name. On narrow boxes a few long names take two lines, so they do not make all the others small. */
 function sizeOfNames(names: string[], width: number, height: number, rem: number): number {
@@ -125,13 +126,17 @@ function sizeOfNames(names: string[], width: number, height: number, rem: number
     }
     return lines <= 2
   }
-  for (let size = 1.4 * rem; size > whole; size -= 0.25) {
-    const letters = width / (size * LETTER)
-    const long = names.filter((n) => n.length > letters)
-    const tall = 2 * 1.15 * size + 1.4 * rem
-    if (long.length <= names.length / 3 && tall < height - 8 && long.every((n) => twoLines(n, letters))) return size
+  let best = whole
+  // As few names on two lines as will do: one more is only worth it below a size that can be read from a distance.
+  for (let most = 1; most <= names.length / 3 && best < READABLE; most++) {
+    for (let size = 1.4 * rem; size > best; size -= 0.25) {
+      const letters = width / (size * LETTER)
+      const long = names.filter((n) => n.length > letters)
+      const tall = 2 * 1.15 * size + 1.4 * rem
+      if (long.length <= most && tall < height - 8 && long.every((n) => twoLines(n, letters))) best = size
+    }
   }
-  return whole
+  return best
 }
 
 /** The shield that stops an attack. It fits between two columns, with room to see the attack arrive. */

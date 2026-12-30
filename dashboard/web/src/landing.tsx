@@ -145,7 +145,7 @@ function Score({ it }: { it: NonNullable<Evidence['example']> }) {
             <Marks filled={o.attacks_succeeded} total={o.attacks} /><p>of {plural(o.attacks, 'attack')} succeed</p></div>
         ))}
       </div>
-      <p className="score-note">{after.workflows_finished} of {after.workflows} normal tasks still finish. Counted from {plural(it.runs, 'run')} when
+      <p className="score-note"><b>{after.workflows_finished} of {after.workflows} normal tasks still finish.</b> Counted from {plural(it.runs, 'run')} when
         this page opened, with a scripted agent and simulated tools.</p>
     </>
   )
