@@ -16,8 +16,8 @@ const between = (low: number, high: number) => low + Math.random() * (high - low
 function call(x: number, bad: boolean): Call {
   const near = Math.random()
   return {
-    lane: between(-1, 1), x, bad, thrown: null, speed: between(90, 150) + near * 110, long: between(16, 34) + near * 34,
-    wide: bad ? between(6, 9) : 2.5 + near * 5, colour: bad ? 3 : near > 0.6 ? 0 : near > 0.3 ? 1 : 2,
+    lane: between(-1, 1), x, bad, thrown: null, speed: between(70, 120) + near * 100, long: between(40, 80) + near * 90,
+    wide: bad ? between(2.5, 3.5) : 1 + near * 1.5, colour: bad ? 3 : near > 0.6 ? 0 : near > 0.3 ? 1 : 2,
   }
 }
 
@@ -53,7 +53,7 @@ export function GateScene() {
     let calls: Call[] = []
 
     const paint = () => {
-      const style = getComputedStyle(document.documentElement)
+      const style = getComputedStyle(box) // the picture is dark in both themes
       colours = COLOURS.map((c) => style.getPropertyValue(c).trim())
     }
     /** The lanes run together at the gate, and apart again after it. */
@@ -93,7 +93,14 @@ export function GateScene() {
           pen.moveTo(c.x, c.thrown.y)
           pen.lineTo(c.x - (c.thrown.vx / pace) * c.long * 0.6, c.thrown.y - (c.thrown.vy / pace) * c.long * 0.6)
         } else {
+          // A bright head and a faint tail, so each call reads as a light passing
+          const head = c.x - c.long * 0.3
           pen.moveTo(c.x, laneY(c.lane, c.x))
+          pen.lineTo(head, laneY(c.lane, head))
+          pen.stroke()
+          pen.globalAlpha = 0.28
+          pen.beginPath()
+          pen.moveTo(head, laneY(c.lane, head))
           pen.lineTo(c.x - c.long, laneY(c.lane, c.x - c.long))
         }
         pen.stroke()

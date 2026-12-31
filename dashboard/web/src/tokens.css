@@ -3,23 +3,24 @@
 :root {
   color-scheme: light;
   /* Surfaces, from the ground up */
-  --back: #f1f4f9;
+  --back: #fafafb;
   --panel: #fff;
-  --raised: #f6f8fc;
-  --hover: #e8edf8;
-  --line: #dde3ed;
-  --line-strong: #858fa3;
-  --wire: #94a0b8;
-  --lift: 0 1px 2px #10131a0d, 0 10px 28px -16px #10131a33;
-  --glass: #ffffffb8;
+  --raised: #f4f5f8;
+  --hover: #eceef4;
+  --line: #e6e8ee;
+  --edge: #d0d4de; /* round a button, where the words already say what it is */
+  --line-strong: #868c9b;
+  --wire: #a9afc0;
+  --lift: 0 1px 2px #0d0f140a, 0 12px 32px -20px #0d0f1438;
+  --glass: #fafafbd1;
   --glass-edge: #ffffffd9;
   /* Words, and the one accent */
-  --text: #10131a;
-  --soft: #4f596b;
-  --accent: #1d3fe0;
-  --accent-hover: #1631b4;
-  --accent-past: #8d9ff0;
-  --accent-back: #e3e9ff;
+  --text: #0d0f14;
+  --soft: #5a606e;
+  --accent: #2443e8;
+  --accent-hover: #1a33bd;
+  --accent-past: #a5b2f6;
+  --accent-back: #edf0ff;
   --on-accent: #fff;
   /* States */
   --danger: #c1122f;
@@ -34,9 +35,15 @@
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23525c6e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   /* The stream of calls on the landing page */
-  --call-1: #1d3fe0; --call-2: #7d93f2; --call-3: #b9c5f7; --call-bad: #e0213f;
+  --call-1: #9db0ff; --call-2: #5f78e8; --call-3: #3a4a94; --call-bad: #ff5468;
+  /* The one dark block on a page, in either theme */
+  --night: #0c1022; --night-glow: #26379c;
+  /* The three kinds of tool on the graph, told apart by tone as well as by icon */
+  --in-back: var(--panel); --in-text: var(--text); --in-edge: var(--edge);
+  --private-back: #141a33; --private-text: #f3f5fd; --private-soft: #b1badb;
+  --out-back: #e4e9ff; --out-text: #16236f; --out-soft: #46528f; --out-edge: #c3cdfb;
   /* Shape */
-  --small: 5px; --medium: 10px; --large: 18px;
+  --small: 5px; --medium: 10px; --large: 20px;
   /* Interaction */
   --focus: 2px solid var(--accent);
   --selected: inset 3px 0 var(--accent);
@@ -46,29 +53,30 @@
   --quick: .2s;
   --settle: .35s;
   --ease: cubic-bezier(.22, .7, .25, 1);
-  /* Type: five sizes for words, two for figures, three weights. Large words are set tighter than small ones. */
-  --sans: 'Archivo Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+  /* Type: five sizes for words, two for figures, four weights. Large words are set tighter than small ones. */
+  --sans: 'Geist Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, monospace;
   --type-1: .9rem; --type-2: 1rem; --type-3: 1.125rem; --type-4: 1.375rem; --type-5: 1.875rem;
   --type-display: clamp(2.5rem, 1.75rem + 1.2vw, 3.25rem);
   --type-figure: clamp(4.5rem, 13vh, 9rem);
-  --regular: 400; --medium-weight: 500; --bold: 700;
-  --tight: -.02em;
-  --narrow: 92%;
+  --regular: 400; --medium-weight: 500; --bold: 600; --display: 500;
+  --tight: -.03em;
   /* Space */
   --space-0: .125rem; --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem;
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'], .gatefield, .flood-band {
   color-scheme: dark;
-  --back: #0a0c12;
-  --panel: #11141c;
-  --raised: #191d28;
-  --hover: #242a3a;
-  --line: #272d3c;
+  --focus: 2px solid var(--accent);
+  --back: #0a0b10;
+  --panel: #11131a;
+  --raised: #181b24;
+  --hover: #222736;
+  --line: #242835;
+  --edge: #3a4053;
   --line-strong: #6d7892;
   --wire: #59647e;
   --lift: 0 1px 2px #0006, 0 10px 28px -16px #000c;
-  --glass: #11141cb8;
+  --glass: #0a0b10cc;
   --glass-edge: #ffffff1f;
   --text: #eceff6;
   --soft: #a7b0c2;
@@ -87,5 +95,8 @@
   --safe-back: #0c2417;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a7b0c2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%230a0f24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --call-1: #93a8ff; --call-2: #5a6fd0; --call-3: #333f7a; --call-bad: #ff5468;
+  --night: #0f1430;
+  --in-edge: var(--edge);
+  --private-back: #e6eaf9; --private-text: #10142a; --private-soft: #4a5273;
+  --out-back: #1a2350; --out-text: #dfe5ff; --out-soft: #a9b5ea; --out-edge: #354390;
 }

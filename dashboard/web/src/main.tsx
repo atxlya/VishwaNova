@@ -1,5 +1,5 @@
-import '@fontsource-variable/archivo/standard.css'
-import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css'
+import '@fontsource-variable/geist/wght.css'
+import '@fontsource-variable/geist-mono/wght.css'
 import './tokens.css'
 import './styles.css'
 import { type ReactNode, StrictMode, useEffect, useRef, useState } from 'react'

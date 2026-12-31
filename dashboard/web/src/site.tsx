@@ -1,6 +1,6 @@
 /** What every page outside the control room shares: the bar on top, the foot, and how a page starts. */
-import '@fontsource-variable/archivo/standard.css'
-import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css'
+import '@fontsource-variable/geist/wght.css'
+import '@fontsource-variable/geist-mono/wght.css'
 import './tokens.css'
 import './styles.css'
 import './site.css'

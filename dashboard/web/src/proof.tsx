@@ -11,7 +11,7 @@ function Proof() {
     <Page here="/evidence/">
       <section className="band opening opening-short">
         <h1>Three results, kept apart</h1>
-        <p className="lede">Each answers its own question, so their numbers are never added together. Every card names its main limit.</p>
+        <p className="lede">Each answers its own question, so their numbers are never added together. Each one names its main limit.</p>
       </section>
       <section className="band evidence-page" aria-label="Results"><Results data={data} error={error} /></section>
       <section className="band split">
