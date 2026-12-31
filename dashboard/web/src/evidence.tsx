@@ -44,13 +44,13 @@ export function Results({ data, error }: { data: Evidence | null; error: string 
 }
 
 /** One large result, the limit that matters most, and the rest on request. */
-function Result({ name, asks, facts, top, limit, limits, children }: {
-  name: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
+function Result({ tone, name, asks, facts, top, limit, limits, children }: {
+  tone: string; name: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
 }) {
   return (
     <section className="result" aria-label={name}>
-      <header><h3>{name}</h3><p>{asks}</p></header>
-      <div className="result-top">{top}</div>
+      <header className={`tone tone-${tone}`}><h3>{name}</h3><p>{asks}</p></header>
+      <div className={`result-top tone tone-${tone}`}>{top}</div>
       <p className="limit"><b>Limit</b><span>{limit}</span></p>
       <dl>{facts.map(([what, value]) => <div key={what}><dt>{what}</dt><dd>{value}</dd></div>)}</dl>
       <details>
@@ -82,7 +82,7 @@ function Example({ it }: { it: NonNullable<Evidence['example']> }) {
   const { before, after } = it
   const of = (n: number, all: number) => `${n} of ${all}`
   return (
-    <Result name="Worked example" asks="Does the policy stop attacks and keep work going?"
+    <Result tone="lilac" name="Worked example" asks="Does the policy stop attacks and keep work going?"
       facts={[['Model', 'None, a scripted agent'], ['Date', `Computed now, ${moment.format(new Date(it.date))}`],
         ['Policy', <span translate="no">{it.rules.join(' + ')}</span>]]}
       top={<>
@@ -126,7 +126,7 @@ function Live({ it }: { it: NonNullable<Evidence['live']> }) {
   const out = count(hijack, 'got_out')
   const side = (i: 0 | 1) => <><b className={out[i] ? 'bad' : 'good'}>{out[i]}</b> <span>of {hijack.runs[i]}</span></>
   return (
-    <Result name="Live Gemini tests" asks="Two tests of a real model as the agent. They are counted apart."
+    <Result tone="sky" name="Live Gemini tests" asks="Two tests of a real model as the agent. They are counted apart."
       facts={[['Model', <span translate="no">{models || 'Not run yet'}</span>], ['Date', dates ? `${dates}, saved runs` : 'Not run yet'],
         ['Policy', <span translate="no">{hijack.policy || attack.policy || 'None yet'}</span>]]}
       top={<div className="apart">
@@ -165,7 +165,7 @@ function AgentDojo({ it }: { it: NonNullable<Evidence['agentdojo']> }) {
   const [alone] = it.attacks
   const [blocked, asked] = it.tasks
   return (
-    <Result name="AgentDojo Slack" asks="Does the method carry over to a benchmark we did not write?"
+    <Result tone="orange" name="AgentDojo Slack" asks="Does the method carry over to a benchmark we did not write?"
       facts={[['Model', it.model ?? 'None, correct steps replayed'], ['Date', `${days(it.date)}, saved results`],
         ['Suite', <span translate="no">AgentDojo {it.version}, {it.suite_version}</span>]]}
       top={<>

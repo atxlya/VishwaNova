@@ -1,91 +1,122 @@
 /* Every colour, size and speed on every page. Light is the default; dark is a choice the page remembers.
-   Colour means something: red is an attack, amber an approval, green a safe result, and cobalt is what you can act on. */
-:root {
+   Colour means something. Each label has its own: sky is outside content, lilac private data, pink sends out, orange destructive.
+   Each outcome has a solid one: red got through, yellow asked a person, green was stopped. Violet is what you can act on.
+   Colour is never alone: a label has an icon and its name, and an outcome its word. */
+
+/* .own puts the page's own colours back inside a coloured block. */
+:root, .own {
   color-scheme: light;
   /* Surfaces, from the ground up */
-  --back: #f1f4f9;
+  --back: #fff;
+  --floor: #e9e4f7;
   --panel: #fff;
-  --raised: #f6f8fc;
-  --hover: #e8edf8;
-  --line: #dde3ed;
-  --line-strong: #858fa3;
-  --wire: #94a0b8;
-  --lift: 0 1px 2px #10131a0d, 0 10px 28px -16px #10131a33;
-  --glass: #ffffffb8;
-  --glass-edge: #ffffffd9;
+  --raised: #f5f2fd;
+  --hover: #e9e3fb;
+  --line: #e0daf0;
+  --line-strong: #857ba6;
   /* Words, and the one accent */
-  --text: #10131a;
-  --soft: #4f596b;
-  --accent: #1d3fe0;
-  --accent-hover: #1631b4;
-  --accent-past: #8d9ff0;
-  --accent-back: #e3e9ff;
+  --text: #1a1036;
+  --soft: #574e75;
+  --accent: #4a22e0;
+  --accent-hover: #3714b8;
+  --accent-back: #e8e0ff;
   --on-accent: #fff;
-  /* States */
-  --danger: #c1122f;
-  --danger-back: #fdecee;
-  --danger-deep: #c1122f;
+  /* Outcomes: words, a pale ground, and the solid block */
+  --danger: #c0102f;
+  --danger-back: #ffe1e3;
+  --ask: #7a5200;
+  --ask-back: #fff0b8;
+  --safe: #08693a;
+  --safe-back: #d3f7e0;
   --torn: #5c0615;
-  --on-danger: #fff;
-  --ask: #875000;
-  --ask-back: #fff2d9;
-  --safe: #0a6b38;
-  --safe-back: #e5f5eb;
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23525c6e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* Labels: a pale ground for a tool at rest, and a line */
+  --outside-pale: #dcf3ff; --private-pale: #ebe3ff; --sends-pale: #ffe3f1; --destructive-pale: #ffe8d1;
+  --outside-line: #1488bd; --private-line: #7a52ee; --sends-line: #d13a8b; --destructive-line: #cf6a10;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23574e75' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root {
+  /* The same in both themes: solid blocks and what is written on them */
+  --ink: #1a1036;
+  --ink-raised: #2e2157;
+  --ink-hover: #403073;
+  --white: #fff;
+  --danger-solid: #d0143a;
+  --ask-solid: #ffd43d;
+  --safe-solid: #08783f;
+  --outside: #8adbff; --private: #bfa6ff; --sends: #ff9fd0; --destructive: #ffab5e;
+  --heat-1: #ffd0d4; --heat-2: #ff98a3; --heat-3: var(--danger-solid);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 3l6 6M9 3l-6 6' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* Large blocks. Dark mode deepens them, so that a page of them does not glare. */
+  --on-block: #1a1036; --on-block-soft: #35295a;
+  --block-sky: #8adbff; --block-lilac: #cbb6ff; --block-pink: #ffa6d3; --block-yellow: #ffd43d; --block-mint: #8cebb1; --block-coral: #ffb5b0; --block-orange: #ffb570;
+  --block-violet: #4a22e0; --block-ink: #1a1036;
   /* The stream of calls on the landing page */
-  --call-1: #1d3fe0; --call-2: #7d93f2; --call-3: #b9c5f7; --call-bad: #e0213f;
+  --call-1: #1a1036; --call-2: #4a22e0; --call-3: #fff; --call-bad: #d0143a;
   /* Shape */
-  --small: 5px; --medium: 10px; --large: 18px;
+  --small: 6px; --medium: 12px; --large: 20px;
   /* Interaction */
-  --focus: 2px solid var(--accent);
-  --selected: inset 3px 0 var(--accent);
+  --focus: 3px solid var(--accent);
   --disabled: .5;
   --control: 2.25rem;
   --press: 90ms;
   --quick: .2s;
   --settle: .35s;
   --ease: cubic-bezier(.22, .7, .25, 1);
-  /* Type: five sizes for words, two for figures, three weights. Large words are set tighter than small ones. */
+  /* Type: one family. Headings are wide and heavy, names of tools are in the second face. */
   --sans: 'Archivo Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
   --type-1: .9rem; --type-2: 1rem; --type-3: 1.125rem; --type-4: 1.375rem; --type-5: 1.875rem;
   --type-display: clamp(2.5rem, 1.75rem + 1.2vw, 3.25rem);
   --type-figure: clamp(4.5rem, 13vh, 9rem);
-  --regular: 400; --medium-weight: 500; --bold: 700;
+  --regular: 400; --medium-weight: 550; --bold: 700; --heavy: 800;
   --tight: -.02em;
-  --narrow: 92%;
+  --narrow: 92%; --wide: 114%;
   /* Space */
   --space-0: .125rem; --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem;
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'], :root[data-theme='dark'] .own {
   color-scheme: dark;
-  --back: #0a0c12;
-  --panel: #11141c;
-  --raised: #191d28;
-  --hover: #242a3a;
-  --line: #272d3c;
-  --line-strong: #6d7892;
-  --wire: #59647e;
-  --lift: 0 1px 2px #0006, 0 10px 28px -16px #000c;
-  --glass: #11141cb8;
-  --glass-edge: #ffffff1f;
-  --text: #eceff6;
-  --soft: #a7b0c2;
-  --accent: #93a8ff;
-  --accent-hover: #b5c4ff;
-  --accent-past: #5266c2;
-  --accent-back: #1b2348;
-  --on-accent: #0a0f24;
-  --danger: #ff6f7d;
-  --danger-back: #2b1117;
-  --danger-deep: #9c1730;
-  --torn: #ff6f7d;
-  --ask: #ffb84d;
-  --ask-back: #271c0a;
-  --safe: #5ad38d;
-  --safe-back: #0c2417;
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a7b0c2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%230a0f24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --call-1: #93a8ff; --call-2: #5a6fd0; --call-3: #333f7a; --call-bad: #ff5468;
+  --back: #120b26;
+  --floor: #0b0619;
+  --panel: #1b1236;
+  --raised: #271b4a;
+  --hover: #35275f;
+  --line: #382b60;
+  --line-strong: #8a7db3;
+  --text: #f4f0ff;
+  --soft: #bdb2dc;
+  --accent: #b39bff;
+  --accent-hover: #cbbaff;
+  --accent-back: #34246b;
+  --on-accent: #1a1036;
+  --danger: #ff8d99;
+  --danger-back: #4a1024;
+  --ask: #ffd43d;
+  --ask-back: #453500;
+  --safe: #6fe3a0;
+  --safe-back: #0d3f29;
+  --torn: #ff8d99;
+  --outside-pale: #123a50; --private-pale: #35276a; --sends-pale: #521c40; --destructive-pale: #4f2d10;
+  --outside-line: #4fb9ea; --private-line: #a587ff; --sends-line: #f277b7; --destructive-line: #f0924a;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23bdb2dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+:root[data-theme='dark'] {
+  --on-block: #fff; --on-block-soft: #e6e0f7;
+  --block-sky: #0b4a6b; --block-lilac: #40308a; --block-pink: #7a1c55; --block-yellow: #5c4700; --block-mint: #0c5a34; --block-coral: #7a1c2c; --block-orange: #6e3a0c;
+  --block-violet: #3b1bb5; --block-ink: #0b0619;
+  --call-1: #8adbff; --call-2: #bfa6ff; --call-3: #fff; --call-bad: #ff5570;
+}
+
+/* What a coloured block does to the words on it. */
+.tone { background: var(--ground); color: var(--text); --text: var(--on-block); --soft: var(--on-block-soft); --line: color-mix(in srgb, var(--on-block) 22%, transparent); --line-strong: var(--on-block); --focus: 3px solid var(--on-block); --cta: var(--on-block); --on-cta: var(--ground); }
+.tone-sky { --ground: var(--block-sky); } .tone-lilac { --ground: var(--block-lilac); } .tone-pink { --ground: var(--block-pink); } .tone-yellow { --ground: var(--block-yellow); }
+.tone-mint { --ground: var(--block-mint); } .tone-coral { --ground: var(--block-coral); } .tone-orange { --ground: var(--block-orange); }
+.tone-violet, .tone-ink, .tone-red, .tone-green { --on-block: #fff; --on-block-soft: #e9e4fa; }
+.tone-violet { --ground: var(--block-violet); } .tone-ink { --ground: var(--block-ink); } .tone-red { --ground: var(--danger-solid); --on-block-soft: #fff; } .tone-green { --ground: var(--safe-solid); --on-block-soft: #fff; }
+
+/* A label's colour, for whatever wears it. */
+.kind { --kind: var(--outside); --kind-pale: var(--outside-pale); --kind-line: var(--outside-line); }
+.kind-private_data { --kind: var(--private); --kind-pale: var(--private-pale); --kind-line: var(--private-line); }
+.kind-sends_out { --kind: var(--sends); --kind-pale: var(--sends-pale); --kind-line: var(--sends-line); }
+.kind-destructive { --kind: var(--destructive); --kind-pale: var(--destructive-pale); --kind-line: var(--destructive-line); }

@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import {
   type AgentInfo, type Destination, type ImportResult, type Label, type Tool, type TrustedList, useChange,
 } from './api'
-import { Empty, LABELS, plural, Tag, ToolName } from './parts'
+import { Empty, LabelIcon, LABELS, plural, Tag, ToolName } from './parts'
 
 const ALL = Object.keys(LABELS) as Label[]
 const percent = new Intl.NumberFormat(undefined, { style: 'percent' })
@@ -194,7 +194,7 @@ export function SetupView(props: {
                   <button className="row" aria-current={tool?.id === t.id} onClick={() => go({ tool: t.id })}>
                     <span className="row-top"><ToolName id={t.id} />{t.new && <Tag>New</Tag>}
                       <span className="row-state">{t.label_status === 'confirmed' ? 'Checked' : 'To check'}</span></span>
-                    {t.label_status === 'confirmed' && <span>{t.labels.map((l) => LABELS[l].name).join(', ') || 'No risk label'}</span>}
+                    {t.label_status === 'confirmed' && <span className="hops">{t.labels.length ? t.labels.map((l) => <span key={l} className={`hop kind kind-${l}`}>{LABELS[l].name}</span>) : 'No risk label'}</span>}
                   </button>
                 </li>
               ))}
@@ -255,10 +255,10 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
               labels: yes ? [...new Set([...labels, label])] : labels.filter((l) => l !== label),
             })
             return (
-              <fieldset key={label} className="judgement question">
+              <fieldset key={label} className={`judgement question kind kind-${label}`}>
                 <legend className="unseen">{LABELS[label].name}</legend>
                 <span>
-                  <span><b>{LABELS[label].name}?</b><span>{LABELS[label].meaning}</span></span>
+                  <span><b><LabelIcon label={label} />{LABELS[label].name}?</b><span>{LABELS[label].meaning}</span></span>
                   <span className="suggested"><b>You decide.</b> {s.reason}</span>
                   <span className="answers">{[true, false].map((yes) => (
                     <label key={String(yes)} className="tick">
@@ -272,10 +272,10 @@ function Review({ tool, draft, change }: { tool: Tool; draft: Draft; change: (d:
             )
           }
           return (
-            <label key={label} className="judgement">
+            <label key={label} className={`judgement kind kind-${label}`}>
               <input type="checkbox" checked={labels.includes(label)} onChange={() => change({ ...draft, labels: flip(labels, label) })} />
               <span>
-                <span><b>{LABELS[label].name}</b><span>{LABELS[label].meaning}</span></span>
+                <span><b><LabelIcon label={label} />{LABELS[label].name}</b><span>{LABELS[label].meaning}</span></span>
                 <span className="suggested"><b>{s.suggested ? 'Suggested' : 'Not suggested'}, {percent.format(s.confidence)} sure.</b> {s.reason}</span>
               </span>
             </label>

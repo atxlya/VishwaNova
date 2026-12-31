@@ -2,7 +2,7 @@
 import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, GraphNode } from './api'
 import { freePlace, haltOn, touchOn, leaderEnd, type Layout, layOut, shieldScale, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
-import { LABELS, Tag, ToolName } from './parts'
+import { kindOf, LabelIcon, LABELS, Tag, ToolName } from './parts'
 
 export type SceneStep = {
   key: string
@@ -173,7 +173,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
         {scene.held && <path key={`${scene.key} seal`} className="seal" pathLength="1" d={`M ${inner.right} 0 V ${height}`} />}
 
         {pairs.map(([key, e], i) => (
-          <path key={key} className="wire" pathLength="1" d={layout.route(e.source, e.target).d}
+          <path key={key} className={`wire kind kind-${kindOf(nodes.find((n) => n.id === e.source))}`} pathLength="1" d={layout.route(e.source, e.target).d}
             style={{ animationDelay: `${i * 25}ms` }} />
         ))}
         {nodes.map((n) => {
@@ -236,8 +236,9 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
           const look = !last ? (scene.steps.length ? 'node-quiet' : '')
             : last.stop || !last.reached ? 'node-kept' : last.danger ? 'node-danger' : 'node-safe'
           return (
-            <li key={n.id} className={`node ${look}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
+            <li key={n.id} className={`node kind kind-${kindOf(n)} ${look}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
               {last && <span className="node-order">{visits.map((v) => v.order).join(', ')}</span>}
+              <LabelIcon label={kindOf(n)} />
               <ToolName id={n.tool} />
               <span className="node-labels">{n.labels.map((l) => LABELS[l].name).join(', ')}</span>
             </li>

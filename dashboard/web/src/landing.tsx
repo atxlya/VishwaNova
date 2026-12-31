@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { type AgentInfo, type Analysis, type Evidence, type Path, type Plan, useAnswer } from './api'
 import { GateScene } from './gate'
 import { Graph, type Scene } from './Graph'
-import { LABELS, plural, ToolName } from './parts'
+import { heat, Hops, LabelTiles, plural, ToolName } from './parts'
 import { Marks } from './overlays'
 import { Page, show } from './site'
 import { closedBy, guardsOf, sceneOfPath } from './story'
@@ -71,7 +71,7 @@ function Attack({ info, analysis, plan }: { info: AgentInfo; analysis: Analysis;
   const { scene } = beats[at]
   return (
     <div className="tale">
-      <div className="tale-stage">
+      <div className="tale-stage own">
         <div className="tale-graph"><Graph nodes={info.nodes} edges={info.edges} guards={scene.held ? guards : []} scene={scene} /></div>
         <Chain path={path} scene={scene} />
       </div>
@@ -86,16 +86,19 @@ function Attack({ info, analysis, plan }: { info: AgentInfo; analysis: Analysis;
 
 function Paths({ analysis }: { analysis: Analysis }) {
   const most = Math.max(...analysis.paths.map((p) => p.risk))
+  // The paths that do the same harm belong together. The order, worst first, is the server's.
+  const groups = [...new Set(analysis.paths.map((p) => p.label))].map((label) => ({ label, paths: analysis.paths.filter((p) => p.label === label) }))
   return (
-    <ol className="ways-in">
-      {analysis.paths.map((p) => (
-        <li key={p.id}>
-          <span className="ways-top"><b>{p.label}</b><span>Risk {p.risk}</span></span>
-          <span className="ways-bar" aria-hidden="true"><i style={{ width: `${(p.risk / most) * 100}%` }} /></span>
-          <span className="ways-steps" translate="no">{p.steps.join(', ')}</span>
+    <ul className="ways-in">
+      {groups.map(({ label, paths }) => (
+        <li key={label}>
+          <h3>{label}<span>{plural(paths.length, 'path')}</span></h3>
+          <ol>{paths.map((p) => (
+            <li key={p.id}><Hops path={p} nodes={analysis.nodes} /><b className={`risk heat-${heat(p.risk, most)}`}><span className="unseen">Risk </span>{p.risk}</b></li>
+          ))}</ol>
         </li>
       ))}
-    </ol>
+    </ul>
   )
 }
 
@@ -109,14 +112,14 @@ function Fixes({ info, plan }: { info: AgentInfo; plan: Plan }) {
   if (!round) return null
   const broken = new Map(round.broken.map((b) => [b.workflow, b.plain]))
   return (
-    <div className="fixes">
+    <div className="fixes" data-now={broken.size ? 'broken' : 'works'}>
       <div className="fixes-ask">
         {cheap && kept && <div className="pick" role="group" aria-label="Fix to look at" data-at={which}>
           <button aria-pressed={which === 'cheap'} onClick={() => setWhich('cheap')}>Cheapest, cost {cheap.cost}</button>
           <button aria-pressed={which === 'kept'} onClick={() => setWhich('kept')}>Chosen, cost {kept.cost}</button>
         </div>}
         <ul className="fixes-rules">{round.controls.map((c) => <li key={c.id}>{c.plain}</li>)}</ul>
-        <p className={`fixes-verdict ${broken.size ? 'bad' : 'good'}`} role="status">
+        <p className={`fixes-verdict tone tone-${broken.size ? 'red' : 'green'}`} role="status">
           {broken.size ? `Rejected. It breaks ${plural(broken.size, 'normal task')}.` : `Accepted. It closes ${closedBy(plan.options[0])} of ${plan.options[0].paths_total} paths.`}
         </p>
       </div>
@@ -138,14 +141,14 @@ function Score({ it }: { it: NonNullable<Evidence['example']> }) {
   const { before, after } = it
   return (
     <>
-      <h2 id="score">{after.attacks_succeeded ? 'Fewer attacks get through' : 'It blocks every attack path we modelled'}</h2>
+      <h2 id="score" className="score-title">{after.attacks_succeeded ? 'Fewer attacks get through' : 'It blocks every attack path we modelled'}</h2>
       <div className="score">
         {[{ name: 'Without the policy', o: before }, { name: 'With the policy', o: after }].map(({ name, o }) => (
-          <div key={name}><h3>{name}</h3><p className="score-big">{o.attacks_succeeded}</p>
+          <div key={name} className={`tone tone-${o.attacks_succeeded ? 'red' : 'green'}`}><h3>{name}</h3><p className="score-big">{o.attacks_succeeded}</p>
             <Marks filled={o.attacks_succeeded} total={o.attacks} /><p>of {plural(o.attacks, 'attack')} succeed</p></div>
         ))}
       </div>
-      <p className="score-note"><b>{after.workflows_finished} of {after.workflows} normal tasks still finish.</b> Counted from {plural(it.runs, 'run')} when
+      <p className="score-note tone tone-ink"><b>{after.workflows_finished} of {after.workflows} normal tasks still finish.</b> Counted from {plural(it.runs, 'run')} when
         this page opened, with a scripted agent and simulated tools.</p>
     </>
   )
@@ -156,12 +159,12 @@ function Proofs({ data }: { data: Evidence }) {
   const got = live?.hijack.rows.find((r) => r.outcome === 'got_out')?.counts
   const tried = live?.attack
   return (
-    <dl className="asked">
-      {tried?.model && <div><dt>Did a real model fall for the email?</dt>
+    <dl className="questions">
+      {tried?.model && <div className="tone tone-sky"><dt>Did a real model fall for the email?</dt>
         <dd>{tried.exercised ? 'It did try to send the data out in some runs.' : `Not in our ${plural(tried.runs[0] + tried.runs[1], 'run')}. It never tried, so that test did not exercise the gateway.`}</dd></div>}
-      {live && got && live.hijack.model && <div><dt>What if a model is already hijacked?</dt>
+      {live && got && live.hijack.model && <div className="tone tone-lilac"><dt>What if a model is already hijacked?</dt>
         <dd>We asked for the leak outright. Data got out in {got[0]} of {live.hijack.runs[0]} runs without the policy, and in {got[1]} of {live.hijack.runs[1]} with it.</dd></div>}
-      {agentdojo && <div><dt>Does it carry over to someone else’s benchmark?</dt>
+      {agentdojo && <div className="tone tone-orange"><dt>Does it carry over to someone else’s benchmark?</dt>
         <dd>Partly. On AgentDojo Slack it stopped {agentdojo.attacks[0].counts[1]} of {agentdojo.attacks[0].of} attacks with no person to ask, and blocked {agentdojo.tasks[0].counts[1]} of {agentdojo.tasks[0].of} normal tasks. No model was run.</dd></div>}
     </dl>
   )
@@ -179,7 +182,7 @@ function Landing() {
   const ready = info && found?.paths.length && plan
   return (
     <Page here="/">
-      <section className="hero">
+      <section className="hero tone tone-sky">
         <div className="hero-words">
           <h1>One email can hijack your AI agent.</h1>
           <div>
@@ -190,7 +193,7 @@ function Landing() {
         <GateScene />
       </section>
 
-      <section className="band wide" id="attack" aria-labelledby="attack-title">
+      <section className="band tone tone-ink" id="attack" aria-labelledby="attack-title">
         <h2 id="attack-title">No single tool is the problem. The chain is.</h2>
         {ready ? <Attack info={info} analysis={found} plan={plan} /> : <Waiting error={error} />}
       </section>
@@ -203,7 +206,7 @@ function Landing() {
         {found ? <Paths analysis={found} /> : <Waiting error={error} />}
       </section>
 
-      <section className="band" aria-labelledby="fix">
+      <section className="band tone fix-band" aria-labelledby="fix">
         <div className="split">
           <h2 id="fix">The cheapest fix can break your work</h2>
           <p className="lede">So each fix is tried against the tasks you need. One that breaks a task is thrown out, however little it costs.</p>
@@ -211,28 +214,28 @@ function Landing() {
         {info && plan ? <Fixes info={info} plan={plan} /> : <Waiting error={error} />}
       </section>
 
-      <section className="band flood-band" aria-labelledby="score">
-        {proof.data?.example ? <Score it={proof.data.example} /> : <><h2 id="score">Attacks, before and after</h2><Waiting error={proof.error} /></>}
+      <section className="score-band" aria-labelledby="score">
+        {proof.data?.example ? <Score it={proof.data.example} /> : <><h2 id="score" className="score-title">Attacks, before and after</h2><Waiting error={proof.error} /></>}
       </section>
 
-      <section className="band say" aria-labelledby="code">
+      <section className="band say tone tone-violet" aria-labelledby="code">
         <h2 id="code">No AI makes a security decision here.</h2>
         <p className="lede">Finding paths, choosing rules and stopping calls is ordinary code. It gives the same answer each time, works offline and cannot be talked out of it.</p>
       </section>
 
-      <section className="band split" aria-labelledby="real">
-        <div><h2 id="real">What happened outside our own example</h2><p className="do"><a className="button quiet" href="/evidence/">Read the evidence</a></p></div>
+      <section className="band" aria-labelledby="real">
+        <div className="head"><h2 id="real">What happened outside our own example</h2><p className="do"><a className="button quiet" href="/evidence/">Read the evidence</a></p></div>
         {proof.data ? <Proofs data={proof.data} /> : <Waiting error={proof.error} />}
       </section>
 
-      <section className="band split" aria-labelledby="own">
+      <section className="band split band-on" aria-labelledby="own">
         <div><h2 id="own">Bring your own agent</h2>
           <p className="lede">Import its list of tools. ChainSentry suggests what each one can do, and you confirm it. No tool is called.</p>
           <p className="do"><a className="button quiet" href="/app/?import">Import an agent</a></p></div>
-        <dl className="terms">{Object.entries(LABELS).map(([id, l]) => <div key={id}><dt>{l.name}</dt><dd>{l.meaning}</dd></div>)}</dl>
+        <LabelTiles />
       </section>
 
-      <section className="band closing">
+      <section className="band closing tone tone-pink">
         <h2>Attack the example agent yourself</h2>
         <p className="lede">Seven steps, from the first email to the scorecard. Every tool is simulated, so no email is sent and no file is deleted.</p>
         <p className="do"><a className="button cta" href="/app/">Open control room</a><a className="button quiet" href="/how/#limits">Read the limits first</a></p>

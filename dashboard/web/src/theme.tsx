@@ -9,7 +9,7 @@ const listeners = new Set<() => void>()
 function set(dark: boolean) {
   if (dark) root.dataset.theme = 'dark'
   else delete root.dataset.theme
-  document.querySelector<HTMLMetaElement>('[name=theme-color]')!.content = getComputedStyle(root).getPropertyValue('--back').trim()
+  document.querySelector<HTMLMetaElement>('[name=theme-color]')!.content = getComputedStyle(root).getPropertyValue('--block-ink').trim()
   listeners.forEach((l) => l())
 }
 // The same choice in every open tab

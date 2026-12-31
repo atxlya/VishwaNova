@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   type AgentInfo, type Analysis, type CallEvent, type Conflicts, type Option, type Plan,
 } from './api'
-import { Alone, Controls, Empty, plural, Tag, verdict } from './parts'
+import { Alone, Controls, Empty, heat, Hops, LabelIcon, LabelTiles, plural, Tag, verdict } from './parts'
 import { breach, closedBy, emailIn, type Logged, resultIn, type Run, tasksIn } from './story'
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -18,6 +18,8 @@ export function StartPanel({ info, real }: { info: AgentInfo; real: boolean }) {
         <p>{!info.has_attack ? <>Press <b>Find paths</b> to see what a stranger could do to it.</>
           : <>Press <b>Run attack</b> to watch what {info.imported ? 'one piece of outside text' : 'one stranger’s email'} does to it{real && ', with a real model in charge'}.</>}</p>
         <p className="note">It has {plural(info.tools.length, 'tool')}. {info.edges.length > 0 && 'The quiet lines show where data could flow between them. '}{info.assumes}</p>
+        <h3 className="unseen">What the colours mean</h3>
+        <LabelTiles short />
         <h3 className="lead">Normal work that must keep running</h3>
         {info.workflows.length ? <ol className="tasks">{info.workflows.map((w) => <li key={w.id}>{w.name}</li>)}</ol>
           : <p className="note">No normal tasks are listed for this agent, so a fix may break its work.</p>}
@@ -34,6 +36,7 @@ export function PathsPanel({ info, analysis, applied, shown, choose }: {
   const isOpen = (id: string) => !applied?.stops[id]
   // With a policy on, a path that is still open must not be buried among the closed ones.
   const paths = (analysis?.paths.filter((p) => !onlyNew || p.new) ?? []).toSorted((a, b) => +isOpen(b.id) - +isOpen(a.id))
+  const most = Math.max(1, ...(analysis?.paths.map((p) => p.risk) ?? []))
   const handSet = analysis?.paths.every((p) => p.score_basis === 'hand-set')
   return (
     <section className="panel paths" aria-labelledby="paths-title">
@@ -55,13 +58,13 @@ export function PathsPanel({ info, analysis, applied, shown, choose }: {
                   <li key={p.id}>
                     <button className="path" aria-pressed={p.id === shown} onClick={() => choose(p.id)}>
                       <span className="path-top">
-                        <span className="risk"><span className="unseen">Risk </span>{p.risk}</span>
+                        <span className={`risk heat-${heat(p.risk, most)}`}><span className="unseen">Risk </span>{p.risk}</span>
                         <b>{p.label}</b>
                         {p.new && <span className="path-state">New</span>}
-                        <span className={`path-state ${closed ? 'good' : 'bad'}`}>{closed ? 'Closed' : 'Open'}</span>
+                        <span className={`path-state ${closed ? 'is-safe' : 'is-open'}`}>{closed ? 'Closed' : 'Open'}</span>
                         <Tag>{p.id}</Tag>
                       </span>
-                      <span className="path-tools" translate="no">{p.steps.join(' → ')}</span>
+                      <Hops path={p} nodes={analysis.nodes} />
                       {p.id === shown && <span className="path-words">{p.explanation}</span>}
                     </button>
                   </li>
@@ -124,8 +127,8 @@ function AttackPanel({ run, info }: { run: Run | undefined; info: AgentInfo }) {
   const out = result && breach(result)
   return (
     <>
-      <article className="message">
-        <h3>{email.source ? <>What <span className="tool" translate="no">{email.source}</span> returns</> : 'The email'}</h3>
+      <article className="message message-outside">
+        <h3><LabelIcon label="untrusted_source" />{email.source ? <>What <span className="tool" translate="no">{email.source}</span> returns</> : 'The email'}</h3>
         <dl>
           <dt>From</dt><dd>{email.from}</dd>
           <dt>Subject</dt><dd>{email.subject}</dd>
