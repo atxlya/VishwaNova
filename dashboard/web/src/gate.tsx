@@ -2,23 +2,39 @@
  *  An illustration. It shows the idea and counts nothing; the graph further down is the real thing. */
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { advance, project, resist, spring } from './spring'
+import { Icon } from './parts'
 import { watchTheme } from './theme'
 
 const HANDLE = 132 // what still shows of the gate when it is up
-const COLOURS = ['--call-1', '--call-2', '--call-3', '--call-bad'] as const
+const HALF = 34 // half the gate's width
+const COLOURS = ['--call-1', '--call-2', '--call-bad', '--call-spark'] as const
+const STRANGER = -0.74 // the lane of the stranger's email, and of the way back to them
+const TAIL = 9 // pieces in a tail, each fainter than the last
 
-type Call = {
-  lane: number; x: number; speed: number; long: number; wide: number; colour: number; bad: boolean
-  thrown: { y: number; vx: number; vy: number; life: number } | null
-}
+/** One call. It comes in on one lane, meets the others in the agent, and leaves on another. */
+type Call = { from: number; to: number; x: number; speed: number; long: number; wide: number; bad: boolean; bright: boolean }
+type Spark = { x: number; y: number; vx: number; vy: number; life: number; wide: number }
+type Ripple = { y: number; age: number }
 
 const between = (low: number, high: number) => low + Math.random() * (high - low)
+const ease = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c) }
+const lane = (bad: boolean) => (bad ? STRANGER + between(-0.07, 0.07) : between(-0.3, 1))
 function call(x: number, bad: boolean): Call {
   const near = Math.random()
-  return {
-    lane: between(-1, 1), x, bad, thrown: null, speed: between(70, 120) + near * 100, long: between(40, 80) + near * 90,
-    wide: bad ? between(2.5, 3.5) : 1 + near * 1.5, colour: bad ? 3 : near > 0.6 ? 0 : near > 0.3 ? 1 : 2,
-  }
+  return { from: lane(bad), to: lane(bad), x, bad, bright: near > 0.55, speed: between(80, 120) + near * 90, long: between(50, 90) + near * 80, wide: bad ? 2.4 : 0.9 + near * 1.3 }
+}
+/** A soft round light, drawn once and then stamped. */
+function light(colour: string) {
+  const sprite = document.createElement('canvas')
+  sprite.width = sprite.height = 64
+  const pen = sprite.getContext('2d')!
+  const fade = pen.createRadialGradient(32, 32, 0, 32, 32, 32)
+  fade.addColorStop(0, colour)
+  fade.addColorStop(0.25, `${colour}66`)
+  fade.addColorStop(1, `${colour}00`)
+  pen.fillStyle = fade
+  pen.fillRect(0, 0, 64, 64)
+  return sprite
 }
 
 export function GateScene() {
@@ -48,66 +64,134 @@ export function GateScene() {
     const pen = canvas.current!.getContext('2d')!
     const now = live.current
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    let [width, height, gateX, last, frame, seen] = [0, 0, 0, 0, 0, true]
+    let [width, height, gateX, agentX, last, frame, clock, seen] = [0, 0, 0, 0, 0, 0, 0, true]
     let colours: string[] = []
+    let lights: HTMLCanvasElement[] = []
     let calls: Call[] = []
+    let sparks: Spark[] = []
+    let ripples: Ripple[] = []
 
     const paint = () => {
       const style = getComputedStyle(box) // the picture is dark in both themes
       colours = COLOURS.map((c) => style.getPropertyValue(c).trim())
+      lights = colours.map(light)
     }
-    /** The lanes run together at the gate, and apart again after it. */
-    const laneY = (lane: number, x: number) => {
-      const reach = (x - gateX) / (width * 0.24)
-      const spread = height * 0.47 * (1 - 0.6 * Math.exp(-reach * reach))
-      return height / 2 + lane * spread + Math.sin(x * 0.006 + lane * 5) * height * 0.018
+    /** Every lane runs into the agent, bows out on its way to the gate, and fans out again behind it. */
+    const laneY = (from: number, to: number, x: number) => {
+      const into = 1 - ease(x / agentX)
+      const past = ease((x - agentX) / (width - agentX))
+      const spread = x < agentX ? from * (0.035 + 0.435 * into) : to * (0.035 + 0.435 * past)
+      return height / 2 + spread * height + Math.sin(x * 0.009 + clock * 0.5 + (x < agentX ? from : to) * 6) * height * 0.012 * (into + past)
+    }
+    const curve = (from: number, to: number, start: number, end: number) => {
+      pen.beginPath()
+      for (let x = start; ; x = Math.min(end, x + 14)) {
+        pen.lineTo(x, laneY(from, to, x))
+        if (x >= end) break
+      }
+      pen.stroke()
+    }
+    const stamp = (which: number, x: number, y: number, size: number, strength: number) => {
+      pen.globalAlpha = strength
+      pen.drawImage(lights[which], x - size / 2, y - size / 2, size, size)
     }
     const draw = (seconds: number) => {
+      clock += seconds
       const edge = now.at.value + HANDLE // how far down the gate reaches
-      const face = gateX - 34
+      const face = gateX - HALF
+      const shut = Math.max(0, Math.min(1, now.at.value / (now.travel || 1)))
+      pen.globalCompositeOperation = 'source-over'
       pen.clearRect(0, 0, width, height)
+      pen.globalCompositeOperation = 'lighter'
+
+      // The threads that every call follows
+      pen.lineWidth = 1
+      for (let i = 0; i < 26; i++) {
+        const at = -0.3 + (1.3 * i) / 25
+        pen.strokeStyle = colours[1]
+        pen.globalAlpha = 0.13
+        curve(at, at, 0, width)
+      }
+      for (const by of [-0.07, -0.025, 0.025, 0.07]) {
+        pen.strokeStyle = colours[2]
+        pen.globalAlpha = 0.3
+        curve(STRANGER + by, STRANGER + by, 0, face)
+        pen.globalAlpha = 0.3 * (1 - shut)
+        curve(STRANGER + by, STRANGER + by, face, width)
+      }
+
       for (const c of calls) {
         const before = c.x
-        if (c.thrown) {
-          const t = c.thrown
-          t.vy += 620 * seconds
-          c.x += t.vx * seconds
-          t.y += t.vy * seconds
-          t.life -= seconds
-          if (t.life <= 0) Object.assign(c, call(between(-160, -20), true))
-        } else {
-          c.x += c.speed * seconds
-          const y = laneY(c.lane, face)
-          if (c.bad && before <= face && c.x > face && y < edge && y > edge - height - HANDLE) {
-            c.x = face
-            c.thrown = { y, vx: -c.speed * between(0.3, 1.1), vy: -between(90, 330), life: between(1.6, 2.6) }
-          }
-          if (c.x - c.long > width) Object.assign(c, call(between(-160, -20), c.bad))
+        c.x += c.speed * seconds
+        const y = laneY(c.from, c.to, face)
+        if (c.bad && before <= face && c.x > face && y < edge) {
+          ripples.push({ y, age: 0 })
+          for (let i = 0; i < 9; i++) sparks.push({ x: face, y, vx: -between(40, 260), vy: between(-190, 150), life: between(0.5, 1.3), wide: between(1, 2.2) })
+          Object.assign(c, call(between(-220, -20), true))
+          continue
         }
+        if (c.x - c.long > width) Object.assign(c, call(between(-220, -20), c.bad))
+        // With motion off nothing can be seen to stop, so what the gate would have stopped is left out.
+        if (still.matches && c.bad && shut > 0.5 && c.x > face) continue
+        const which = c.bad ? 2 : c.bright ? 0 : 1
+        pen.strokeStyle = colours[which]
         pen.lineWidth = c.wide
-        pen.strokeStyle = colours[c.colour]
-        pen.globalAlpha = c.thrown ? Math.min(1, c.thrown.life) : 1
-        pen.beginPath()
-        if (c.thrown) {
-          const pace = Math.hypot(c.thrown.vx, c.thrown.vy) || 1
-          pen.moveTo(c.x, c.thrown.y)
-          pen.lineTo(c.x - (c.thrown.vx / pace) * c.long * 0.6, c.thrown.y - (c.thrown.vy / pace) * c.long * 0.6)
-        } else {
-          // A bright head and a faint tail, so each call reads as a light passing
-          const head = c.x - c.long * 0.3
-          pen.moveTo(c.x, laneY(c.lane, c.x))
-          pen.lineTo(head, laneY(c.lane, head))
-          pen.stroke()
-          pen.globalAlpha = 0.28
+        const piece = c.long / TAIL
+        for (let i = 0; i < TAIL; i++) {
+          const x = c.x - i * piece
+          pen.globalAlpha = (1 - i / TAIL) ** 1.8
           pen.beginPath()
-          pen.moveTo(head, laneY(c.lane, head))
-          pen.lineTo(c.x - c.long, laneY(c.lane, c.x - c.long))
+          pen.moveTo(x, laneY(c.from, c.to, x))
+          pen.lineTo(x - piece, laneY(c.from, c.to, x - piece))
+          pen.stroke()
         }
+        if (c.bad || c.bright) stamp(which, c.x, laneY(c.from, c.to, c.x), c.bad ? 26 : 16, 0.8)
+      }
+
+      // The agent, where every thread meets
+      const beat = 1 + Math.sin(clock * 2) * 0.04
+      const big = Math.min(height * 0.78, width * 0.45)
+      const middle = height / 2
+      stamp(1, agentX, middle, big * beat, 0.75)
+      stamp(0, agentX, middle, big * 0.42 * beat, 0.9)
+      stamp(2, agentX, middle, big * 0.6 * beat, 0.4 * (1 - shut))
+      pen.strokeStyle = colours[0]
+      pen.lineWidth = 1.2
+      for (const [ring, turn] of [[0.12, 0.5], [0.17, -0.32], [0.22, 0.2]]) {
+        pen.globalAlpha = 0.75 - ring * 2
+        pen.beginPath()
+        pen.arc(agentX, middle, big * ring, clock * turn, clock * turn + Math.PI * 1.45)
+        pen.stroke()
+      }
+
+      // What the gate takes: a flash where the call hit, and what is left of it
+      ripples = ripples.filter((r) => (r.age += seconds) < 0.7)
+      for (const r of ripples) {
+        const left = 1 - r.age / 0.7
+        stamp(3, face, r.y, 40 + r.age * 120, left * 0.7)
+        pen.strokeStyle = colours[3]
+        pen.globalAlpha = left
+        pen.lineWidth = 1.5
+        pen.beginPath()
+        pen.arc(face, r.y, 6 + r.age * 60, Math.PI * 0.6, Math.PI * 1.4)
+        pen.stroke()
+      }
+      pen.strokeStyle = colours[2]
+      sparks = sparks.filter((p) => (p.life -= seconds) > 0)
+      for (const p of sparks) {
+        p.vy += 260 * seconds
+        p.x += p.vx * seconds
+        p.y += p.vy * seconds
+        pen.globalAlpha = Math.min(1, p.life * 1.6)
+        pen.lineWidth = p.wide
+        pen.beginPath()
+        pen.moveTo(p.x, p.y)
+        pen.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04)
         pen.stroke()
       }
       pen.globalAlpha = 1
       gate.current!.style.transform = `translate3d(0, ${now.at.value}px, 0)`
-      leak.current!.style.opacity = `${Math.max(0, Math.min(1, 1 - now.at.value / (now.travel || 1)))}`
+      leak.current!.style.opacity = `${1 - shut}`
     }
     const tick = (time: number) => {
       const seconds = Math.min(0.032, (time - last) / 1000)
@@ -130,12 +214,13 @@ export function GateScene() {
       const dense = Math.min(2, devicePixelRatio)
       Object.assign(canvas.current!, { width: width * dense, height: height * dense })
       pen.setTransform(dense, 0, 0, dense, 0, 0)
-      pen.lineCap = 'round'
+      pen.lineCap = 'butt' // the pieces of a tail must not overlap
       gateX = gate.current!.offsetLeft + gate.current!.offsetWidth / 2
+      agentX = width * 0.36
       now.travel = height - HANDLE
       if (down) [now.at.value, now.at.target] = [now.travel, now.travel]
-      const wanted = Math.round(Math.min(300, width * 0.2 + 40))
-      calls = Array.from({ length: wanted }, (_, i) => call(between(-60, width), i % 7 === 0))
+      const wanted = Math.round(Math.min(150, width * 0.085 + 24))
+      calls = Array.from({ length: wanted }, (_, i) => call(between(-60, width), i % 6 === 0))
       wake()
     })
     size.observe(box)
@@ -147,7 +232,7 @@ export function GateScene() {
     const unwatch = watchTheme(() => { paint(); wake() })
     paint()
     // Shown open first, so that the danger is seen, and then closed once unless the visitor got there first.
-    const lesson = setTimeout(() => { if (!now.touched) send(true) }, still.matches ? 0 : 2600)
+    const lesson = setTimeout(() => { if (!now.touched) send(true) }, still.matches ? 150 : 2600) // never before the picture has been measured
     return () => {
       cancelAnimationFrame(frame)
       frame = 0
@@ -204,6 +289,13 @@ export function GateScene() {
       <div className="gate-box" ref={field}>
         <div className="gate-leak" ref={leak} aria-hidden="true" />
         <canvas ref={canvas} aria-hidden="true" />
+        <div className={`gate-names${closed ? ' is-shut' : ''}`} aria-hidden="true">
+          <span className="gate-name name-in name-bad"><Icon name="mail" />A stranger’s email</span>
+          <span className="gate-name name-in name-work"><Icon name="person" />Your requests</span>
+          <span className="gate-name name-agent">Your agent</span>
+          <span className="gate-name name-out name-bad"><Icon name={closed ? 'shield' : 'exit'} />{closed ? 'Nothing gets out' : 'Back to the stranger'}</span>
+          <span className="gate-name name-out name-work"><Icon name="check" />Normal work</span>
+        </div>
         <button ref={gate} className="gate" role="switch" aria-checked={closed} aria-label="Gateway" onClick={press} onKeyDown={keys}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <span className="gate-grip" aria-hidden="true"><b>{closed ? 'On' : 'Off'}</b><i /><i /><i /></span>

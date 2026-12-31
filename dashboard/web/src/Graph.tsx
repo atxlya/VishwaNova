@@ -2,7 +2,7 @@
 import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, GraphNode } from './api'
 import { freePlace, haltOn, touchOn, leaderEnd, type Layout, layOut, shieldScale, OUTSIDE_IN, OUTSIDE_OUT, type Point } from './layout'
-import { LABELS, Tag, ToolName } from './parts'
+import { Icon, LABELS, Tag, ToolName } from './parts'
 
 export type SceneStep = {
   key: string
@@ -25,13 +25,6 @@ const SHEET = 'M -8 -11 H 3 L 8 -6 V 11 H -8 Z M 3 -11 V -6 H 8 M -4 0 H 4 M -4 
 export type Guard = { to: string; backwards: boolean; action: string }
 
 const COLUMNS = ['Content comes in', 'Private data', 'Goes out or is lost']
-/** One line icon per kind of tool, so the columns are told apart without reading. */
-const ICONS = {
-  source: 'M12 3v11M7.5 9.5 12 14l4.5-4.5M4 15v4a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-4',
-  private: 'M7.5 10.5V7.5a4.5 4.5 0 0 1 9 0v3M6.5 10.5h11A1.5 1.5 0 0 1 19 12v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19v-7a1.5 1.5 0 0 1 1.5-1.5Z',
-  exit: 'M7 17 17.5 6.5M9 6.5h8.5V15',
-  destroy: 'M4.5 6.5h15M9.5 6.5V4h5v2.5M6.5 6.5l.8 13.5h9.4l.8-13.5M10.3 10.5v5.5M13.7 10.5v5.5',
-}
 const ROOM_FOR_ICON = 84 // pixels: a shorter box holds only its words
 const SHIELD = 'M 0 -11 L 9 -7.5 V 0 C 9 6 5 9.5 0 12 C -5 9.5 -9 6 -9 0 V -7.5 Z'
 
@@ -247,9 +240,7 @@ function Drawing({ layout, nodes, edges, guards, scene }: {
             <li key={n.id} className={`node ${look} kind-${n.column}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
               {last && <span className="node-order">{visits.map((v) => v.order).join(', ')}</span>}
               {b.h >= ROOM_FOR_ICON && (
-                <svg className="node-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d={ICONS[n.column === 'exit' && !n.labels.includes('sends_out') ? 'destroy' : n.column]} />
-                </svg>
+                <Icon className="node-icon" name={n.column === 'exit' && !n.labels.includes('sends_out') ? 'destroy' : n.column} />
               )}
               <ToolName id={n.tool} />
               <span className="node-labels">{n.labels.map((l) => LABELS[l].name).join(', ')}</span>

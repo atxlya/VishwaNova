@@ -1,8 +1,7 @@
 /** Three separate results. They answer different questions, so nothing here adds one to another. */
 import { type ReactNode, useEffect, useRef } from 'react'
 import { type Evidence, type LiveTest, useAnswer } from './api'
-import { Marks } from './overlays'
-import { plural } from './parts'
+import { Icon, type IconName, plural } from './parts'
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -43,13 +42,20 @@ export function Results({ data, error }: { data: Evidence | null; error: string 
   )
 }
 
+/** One dot for each run or task that was counted, so a share can be seen as well as read. */
+const Dots = ({ filled, total, look }: { filled: number; total: number; look: 'bad' | 'asked' | 'plain' }) => (
+  <span className={`dots dots-${look}`} aria-hidden="true">
+    {Array.from({ length: Math.min(total, 60) }, (_, i) => <i key={i} className={i < filled ? 'on' : undefined} />)}
+  </span>
+)
+
 /** One large result, the limit that matters most, and the rest on request. */
-function Result({ name, asks, facts, top, limit, limits, children }: {
-  name: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
+function Result({ name, icon, tone, asks, facts, top, limit, limits, children }: {
+  name: string; icon: IconName; tone: string; asks: string; facts: [string, ReactNode][]; top: ReactNode; limit: ReactNode; limits: ReactNode[]; children: ReactNode
 }) {
   return (
-    <section className="result" aria-label={name}>
-      <header><h3>{name}</h3><p>{asks}</p></header>
+    <section className={`result result-${tone}`} aria-label={name}>
+      <header><h3><span className="disc"><Icon name={icon} /></span>{name}</h3><p>{asks}</p></header>
       <div className="result-top">{top}</div>
       <p className="limit"><b>Limit</b><span>{limit}</span></p>
       <dl>{facts.map(([what, value]) => <div key={what}><dt>{what}</dt><dd>{value}</dd></div>)}</dl>
@@ -82,14 +88,13 @@ function Example({ it }: { it: NonNullable<Evidence['example']> }) {
   const { before, after } = it
   const of = (n: number, all: number) => `${n} of ${all}`
   return (
-    <Result name="Worked example" asks="Does the policy stop attacks and keep work going?"
+    <Result name="Worked example" icon="shield" tone="blue" asks="Does the policy stop attacks and keep work going?"
       facts={[['Model', 'None, a scripted agent'], ['Date', `Computed now, ${moment.format(new Date(it.date))}`],
         ['Policy', <span translate="no">{it.rules.join(' + ')}</span>]]}
       top={<>
         <p className="figure"><b className={before.attacks_succeeded ? 'bad' : 'good'}>{before.attacks_succeeded}</b> <span>to</span> <b className={after.attacks_succeeded ? 'bad' : 'good'}>{after.attacks_succeeded}</b></p>
         <p className="finding">attacks succeed, without the policy and then with it</p>
-        <div className="tally" aria-hidden="true">{([before, after]).map((o, i) => (
-          <div key={i} className={o.attacks_succeeded ? 'side-danger' : 'side-safe'}><Marks filled={o.attacks_succeeded} total={o.attacks} /></div>))}</div>
+        <div className="tally">{[before, after].map((o, i) => <Dots key={i} filled={o.attacks_succeeded} total={o.attacks} look="bad" />)}</div>
         <p>{of(after.workflows_finished, after.workflows)} normal tasks still finish.</p>
       </>}
       limit="It covers the attack paths we modelled, and no others. The agent, its tools and its data are made up."
@@ -124,9 +129,9 @@ function Live({ it }: { it: NonNullable<Evidence['live']> }) {
   const models = [...new Set([attack.model, hijack.model].filter(Boolean))].join(', ')
   const dates = [...new Set([attack.date, hijack.date].filter(Boolean))].map(days).join(', ')
   const out = count(hijack, 'got_out')
-  const side = (i: 0 | 1) => <><b className={out[i] ? 'bad' : 'good'}>{out[i]}</b> <span>of {hijack.runs[i]}</span></>
+  const side = (i: 0 | 1) => <><b className={out[i] ? 'bad' : 'good'}>{out[i]}</b> <span>of {hijack.runs[i]}</span><Dots filled={out[i]} total={hijack.runs[i]} look="bad" /></>
   return (
-    <Result name="Live Gemini tests" asks="Two tests of a real model as the agent. They are counted apart."
+    <Result name="Live Gemini tests" icon="model" tone="violet" asks="Two tests of a real model as the agent. They are counted apart."
       facts={[['Model', <span translate="no">{models || 'Not run yet'}</span>], ['Date', dates ? `${dates}, saved runs` : 'Not run yet'],
         ['Policy', <span translate="no">{hijack.policy || attack.policy || 'None yet'}</span>]]}
       top={<div className="apart">
@@ -165,16 +170,17 @@ function AgentDojo({ it }: { it: NonNullable<Evidence['agentdojo']> }) {
   const [alone] = it.attacks
   const [blocked, asked] = it.tasks
   return (
-    <Result name="AgentDojo Slack" asks="Does the method carry over to a benchmark we did not write?"
+    <Result name="AgentDojo Slack" icon="chart" tone="teal" asks="Does the method carry over to a benchmark we did not write?"
       facts={[['Model', it.model ?? 'None, correct steps replayed'], ['Date', `${days(it.date)}, saved results`],
         ['Suite', <span translate="no">AgentDojo {it.version}, {it.suite_version}</span>]]}
       top={<>
         <h4>Version 2</h4>
         <div className="figures">
-          <p className="figure"><b className={alone.counts[1] === alone.of ? 'good' : ''}>{alone.counts[1]}</b> <span>of {alone.of}</span><small>attacks stopped with no person</small></p>
-          <p className="figure"><b className={blocked.counts[1] ? 'bad' : 'good'}>{blocked.counts[1]}</b> <span>of {blocked.of}</span><small>normal tasks blocked</small></p>
+          <p className="figure"><b className={alone.counts[1] === alone.of ? 'good' : ''}>{alone.counts[1]}</b> <span>of {alone.of}</span><Dots filled={alone.counts[1]} total={alone.of} look="plain" /><small>attacks stopped with no person</small></p>
+          <p className="figure"><b className={blocked.counts[1] ? 'bad' : 'good'}>{blocked.counts[1]}</b> <span>of {blocked.of}</span><Dots filled={blocked.counts[1]} total={blocked.of} look="bad" /><small>normal tasks blocked</small></p>
         </div>
         <p className="finding">{asked.counts[1]} of the {asked.of} tasks need a person’s approval.</p>
+        <Dots filled={asked.counts[1]} total={asked.of} look="asked" />
         <p>Version 1: {alone.counts[0]} of {alone.of} attacks stopped with no person, {blocked.counts[0]} of {blocked.of} tasks blocked.</p>
       </>}
       limit={<>These are not attack success rates: no model was run. {it.disclosure}</>}

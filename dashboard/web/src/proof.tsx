@@ -14,7 +14,7 @@ function Proof() {
         <p className="lede">Each answers its own question, so their numbers are never added together. Each one names its main limit.</p>
       </section>
       <section className="band evidence-page" aria-label="Results"><Results data={data} error={error} /></section>
-      <section className="band split">
+      <section className="night again split">
         <h2>Count them again yourself</h2>
         <div className="prose">
           <p>The worked example is computed each time this page opens. The other two are read from the saved runs, which are kept in the project.</p>
