@@ -37,13 +37,13 @@
   /* The stream of calls on the landing page */
   --call-1: #b4c2ff; --call-2: #5f78e8; --call-bad: #ff5468; --call-spark: #5ad38d;
   /* The one dark block on a page, in either theme */
-  --night: #0c1022; --night-glow: #26379c;
+  --night: #111215; --night-glow: #34363f;
   /* Grounds for pictures and results. They tell blocks apart, and carry no meaning of their own. */
   --sky: #e3ecff; --rose: #ffe6ea; --mint: #dcf5e7; --violet: #ede7ff; --teal: #daf3f5; --sand: #fff3dc;
   --violet-deep: #5b34c9; --teal-deep: #0b6470; --blue-solid: #2443e8;
   /* The three kinds of tool on the graph, told apart by tone as well as by icon */
   --in-back: var(--panel); --in-text: var(--text); --in-edge: var(--edge);
-  --private-back: #141a33; --private-text: #f3f5fd; --private-soft: #b1badb;
+  --private-back: #1b1c21; --private-text: #f5f5f7; --private-soft: #b4b6bf;
   --out-back: #e4e9ff; --out-text: #16236f; --out-soft: #46528f; --out-edge: #c3cdfb;
   /* Shape */
   --small: 5px; --medium: 10px; --large: 20px;
@@ -98,7 +98,7 @@
   --safe-back: #0c2417;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a7b0c2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4 4.8 9 10 3.2' fill='none' stroke='%230a0f24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --night: #0f1430;
+  --night: #17181c;
   --sky: #141d42; --rose: #2f141d; --mint: #0e2a1c; --violet: #211a42; --teal: #0d2a30; --sand: #2a2010;
   --violet-deep: #b9a4ff; --teal-deep: #72d3df; --blue-solid: #2a41c4;
   --in-edge: var(--edge);

@@ -110,8 +110,8 @@
 .foot nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; } .foot a { color: var(--text); text-underline-offset: .2em; padding: .5rem 0; min-height: 2.75rem; }
 
 /* How it works */
-.method { margin-top: clamp(2rem, 5vw, 4rem); display: grid; gap: clamp(1.75rem, 3.5vw, 3rem); } .method li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 1.5rem clamp(2rem, 6vw, 7rem); }
-.method h3 { font-size: clamp(1.5rem, 2.5vw, 2.25rem); font-weight: var(--display); letter-spacing: -.04em; line-height: 1.1; } .method h3 { margin-bottom: 1rem; } .method p { font-size: 1.1875rem; color: var(--soft); max-width: 38rem; text-wrap: pretty; }
+.method { margin-top: clamp(1.5rem, 3vw, 2.5rem); display: grid; gap: 1rem; } .method li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 21rem); align-items: center; gap: 1rem clamp(2rem, 6vw, 7rem); }
+.method h3 { font-size: clamp(1.5rem, 2.5vw, 2.25rem); font-weight: var(--display); letter-spacing: -.04em; line-height: 1.1; } .method h3 { margin-bottom: .5rem; } .method p { font-size: 1.1875rem; color: var(--soft); max-width: 38rem; text-wrap: pretty; }
 .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem clamp(2rem, 6vw, 7rem); margin-top: clamp(2.5rem, 5vw, 4rem); } .limits dt { color: var(--text); font-size: var(--type-4); font-weight: var(--bold); letter-spacing: -.015em; line-height: 1.2; margin-bottom: .5rem; } .limits dd { font-size: 1.0625rem; color: var(--soft); text-wrap: pretty; }
 
 /* The evidence cards, on a page */
@@ -125,7 +125,7 @@
 
 /* The names in the opening picture */
 .gate-name { position: absolute; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .9rem 0 .7rem; translate: 0 -50%; border-radius: 2rem; white-space: nowrap; font-size: .9375rem; font-weight: var(--medium-weight);
-  background: #141a38e6; box-shadow: inset 0 0 0 1px #ffffff24; transition: color var(--settle), background-color var(--settle), box-shadow var(--settle); }
+  background: #1e1f24e6; box-shadow: inset 0 0 0 1px #ffffff24; transition: color var(--settle), background-color var(--settle), box-shadow var(--settle); }
 .gate-name .line-icon { width: 1.15rem; height: 1.15rem; color: var(--accent); }
 .name-in { left: 1.75rem; } .name-out { right: 1.75rem; } .name-bad { top: 16%; } .name-work { top: 74%; }
 .name-bad { background: #3b1222ee; box-shadow: inset 0 0 0 1px #ff546899; } .name-bad .line-icon { color: var(--danger); }
@@ -135,7 +135,7 @@
 
 /* Pictures */
 .line-icon { width: 1.25rem; height: 1.25rem; flex: none; }
-.tone-sky { --ground: var(--sky); } .tone-rose { --ground: var(--rose); } .tone-mint { --ground: var(--mint); } .tone-violet { --ground: var(--violet); --ink: var(--violet-deep); } .tone-blue { --ground: var(--blue-solid); --ink: #fff; } .tone-night { --ground: #0c1022; }
+.tone-sky { --ground: var(--sky); } .tone-rose { --ground: var(--rose); } .tone-mint { --ground: var(--mint); } .tone-violet { --ground: var(--violet); --ink: var(--violet-deep); } .tone-blue { --ground: var(--blue-solid); --ink: #fff; } .tone-night { --ground: #111215; }
 .disc { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; border-radius: 50%; background: var(--ground, var(--sky)); color: var(--ink, var(--safe)); }
 .picture { border-radius: clamp(1.25rem, 2vw, 1.75rem); background: var(--ground); overflow: hidden; } .picture svg, .how-top svg { display: block; width: 100%; height: auto; } .how-top svg { overflow: visible; }
 .pic text { font: 500 17px var(--sans); fill: var(--text); } .pic .p-soft { fill: var(--soft); }
@@ -165,7 +165,7 @@
 @media (max-width: 900px) {
   .top-links { display: none; } .top-do { margin-left: auto; } .top-more { display: inline-flex; }
   .hero-words, .split, .method li, .limits { grid-template-columns: minmax(0, 1fr); } .fixes { grid-template-columns: minmax(0, 1fr); } .fixes-rules { min-height: 0; }
-  .how-top { grid-template-columns: minmax(0, 1fr); } .label-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .how-top { grid-template-columns: minmax(0, 1fr); } .method { gap: 2rem; } .method .picture { max-width: 26rem; } .label-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gate-name { font-size: 0; gap: 0; padding: 0 .65rem; min-height: 2.5rem; } .name-agent { display: none; } .name-in { left: 1rem; } .name-out { right: 1rem; }
   .gate-hint { margin-left: 0; } .gate, .gate-leak { left: 58%; }
   .tale { grid-template-columns: minmax(0, 1fr); gap: 0; } .tale-stage { top: 4.75rem; height: auto; z-index: 1; padding: 1rem; } .tale-graph { display: none; }

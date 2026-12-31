@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import { type IconName, ICONS, LABELS } from './parts'
 
-const Picture = ({ box = '0 0 520 320', children }: { box?: string; children: ReactNode }) => <svg className="pic" viewBox={box} aria-hidden="true">{children}</svg>
+const Picture = ({ box = '0 22 520 276', children }: { box?: string; children: ReactNode }) => <svg className="pic" viewBox={box} aria-hidden="true">{children}</svg>
 const Mark = ({ name, x, y, size = 24, colour }: { name: IconName; x: number; y: number; size?: number; colour?: string }) => (
   <g transform={`translate(${x - size / 2} ${y - size / 2}) scale(${size / 24})`} style={{ color: colour }}><path className="p-icon" d={ICONS[name]} /></g>
 )
@@ -25,12 +25,12 @@ export function ChainPicture() {
       <path d="M 420 190 C 470 190, 470 150, 530 150" fill="none" stroke="#fff" strokeOpacity=".3" strokeWidth="2" strokeDasharray="2 9" strokeLinecap="round" />
       {links.map((l, i) => (
         <g key={l.icon}>
-          <circle cx={l.x} cy={l.y} r="34" fill={i === 2 ? '#141a38' : '#3b1222'} stroke={i === 2 ? '#ffffff40' : 'var(--danger)'} strokeWidth="1.5" />
+          <circle cx={l.x} cy={l.y} r="34" fill={i === 2 ? '#1e1f24' : '#3b1222'} stroke={i === 2 ? '#ffffff40' : 'var(--danger)'} strokeWidth="1.5" />
           <Mark name={l.icon} x={l.x} y={l.y} size={28} colour={i === 2 ? 'var(--soft)' : 'var(--danger)'} />
           <text x={l.x} y={l.y + 62} textAnchor="middle" className={i === 2 ? 'p-soft' : undefined}>{l.name}</text>
         </g>
       ))}
-      <g transform="translate(395 190)"><path d="M 0 -34 L 28 -23 V 0 C 28 19 16 30 0 37 C -16 30 -28 19 -28 0 V -23 Z" fill="var(--safe)" /><path d="M -11 1 L -3 10 L 12 -9" fill="none" stroke="#0c1022" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /></g>
+      <g transform="translate(395 190)"><path d="M 0 -34 L 28 -23 V 0 C 28 19 16 30 0 37 C -16 30 -28 19 -28 0 V -23 Z" fill="var(--safe)" /><path d="M -11 1 L -3 10 L 12 -9" fill="none" stroke="#111215" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /></g>
       <text x="395" y="258" textAnchor="middle">One rule stops it</text>
     </Picture>
   )
